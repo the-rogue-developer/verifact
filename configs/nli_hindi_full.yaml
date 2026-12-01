@@ -1,0 +1,15 @@
+task: {type: pair}
+model:
+  max_length: 320
+train:
+  epochs: 2
+  learning_rate: 1.5e-5
+  batch_size: 16
+  grad_accum: 1
+  eval_batch_size: 32
+  warmup_ratio: 0.06
+  weight_decay: 0.01
+  fp16: true
+  class_weights: true
+  checkpoint_steps: 1000
+  final_fp16: true

@@ -127,9 +127,9 @@ Work through the phases in order. Each task has **acceptance criteria**. A task 
 - [ ] Historical `RESULTS.md` rows still need exact original inputs and checkpoint versions to meet the retrospective acceptance criterion. See the provenance note in `RESULTS.md`.
 
 **1.2 Full-scale, multi-seed training**
-- Train stage 1 on all of FEVER train (about 228K) for 2–3 epochs; run seeds {13, 42, 2026}.
-- Add the **stage-2 control run**: the same number of extra English rows instead of Hindi, so the Hindi effect can be measured on its own.
-- ✅ `RESULTS.md` reports mean ± std over seeds, plus the control comparison.
+- [x] Implement the resumable two-epoch full-eligible FEVER matrix for seeds 42, 13 and 2026, with matched Hindi and English-control arms and offline checks.
+- [x] Add the supported [Kaggle and Colab cells](notebooks/full_training.md), evaluation matrix, and partial results reports.
+- [ ] Run all three T4 seeds and add the full results to `RESULTS.md`, including paired control differences.
 
 **1.3 Real fact-check training data**
 - Extend `scripts/fetch_factchecks.py` to pull Google Fact Check Tools API results for English and Hindi, with publisher, rating and URL. Map the ratings to S/R with an explicit, configurable mapping table.

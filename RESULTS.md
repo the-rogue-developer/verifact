@@ -37,6 +37,21 @@ run ID from `provenance.json`. Keep the resolved `config.json`, commit, data
 hashes, and metrics with the run record. The repository can store the small
 metadata files referenced by the results log.
 
+## Full-scale multi-seed training (Task 1.2)
+
+The earlier Stage 1 runs did not exclude the English originals of the Hindi
+dev/test claims. As a result, the old zero-shot Hindi macro-F1 of **0.767**
+may have been slightly inflated. The exact overlap with the historical
+20K training subset has not been verified. The new matrix removes matching
+originals before Stage 1 and audits every training split, so the new Hindi
+and matched English-control runs are the clean comparison.
+
+The offline matrix and resume tests use a tiny model. Production metrics
+require the T4 runs and the translated Hindi splits. After each seed the
+runner writes a partial `RESULTS.md` under the selected matrix profile.
+When all three finish, that report supplies the mean ± sample standard
+deviation and the paired Hindi-minus-control differences for this log.
+
 ## Retrieval relevance floor (Task 1.5)
 
 Offline tests cover abstention with no NLI call, the score boundary, and the

@@ -37,10 +37,11 @@ def _flatten_evidence(ev) -> str:
 
 def load_fever_from_hub(name: str = "copenlu/fever_gold_evidence", split: str = "train",
                         claim_col: str = "claim", evidence_col: str = "evidence",
-                        label_col: str = "label", limit: int | None = None) -> list[dict]:
+                        label_col: str = "label", limit: int | None = None,
+                        *, revision: str | None = None) -> list[dict]:
     from datasets import load_dataset  # imported lazily: heavy
 
-    ds = load_dataset(name, split=split)
+    ds = load_dataset(name, split=split, revision=revision)
     missing = [c for c in (claim_col, evidence_col, label_col) if c not in ds.column_names]
     if missing:
         raise KeyError(
@@ -73,10 +74,10 @@ def load_fever_from_hub(name: str = "copenlu/fever_gold_evidence", split: str = 
     return rows
 
 
-def inspect_hub_dataset(name: str, split: str = "train", n: int = 2) -> None:
+def inspect_hub_dataset(name: str, split: str = "train", n: int = 2, *, revision: str | None = None) -> None:
     from datasets import load_dataset
 
-    ds = load_dataset(name, split=split)
+    ds = load_dataset(name, split=split, revision=revision)
     print(f"{name} [{split}] rows={len(ds)}")
     print("features:", ds.features)
     for r in ds.select(range(min(n, len(ds)))):

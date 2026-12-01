@@ -40,11 +40,65 @@ metadata files referenced by the results log.
 ## Retrieval relevance floor (Task 1.5)
 
 Offline tests cover abstention with no NLI call, the score boundary, and the
-unchanged null-floor verdict path. The tuned threshold and eight-claim demo
-comparison need the full corpus, manual KB relevance labels, and the original
-Hindi checkpoint. Those inputs were unavailable in the development checkout.
-The default stays `null`. See the README for the label, tuning, and comparison
-commands and the generated reports.
+unchanged null-floor verdict path. See the README for the label, tuning, and
+comparison commands.
+
+**Enabled (2026-12-01):** `retrieval.min_rerank_score: -0.37` in
+`configs/pipeline.yaml`. Re-ranker `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`
+pinned at commit `1427fd652930e4ba29e8149678df786c240d8825`. Verifier
+`artifacts/nli_hindi/best` (stage 2). Corpus: 1,781 passages. MLflow run
+`1f2aee977d7747a58da5bfc626e8f3b2` (local `mlruns/`, not committed). Report:
+`data/relevance/tuning.json`. Labels: `data/relevance/kb_pairs_to_label.csv`.
+
+The floor is the KB threshold. The tuner reported -0.369701505 (the lowest score it
+keeps); -0.37 keeps exactly the same KB passages. Rounding to -0.3697 would drop
+the relevant passage that sits on the threshold.
+
+| Tuning set | Threshold | Precision | Recall | F1 | n |
+|---|---|---|---|---|---|
+| KB, top-5 retrieved passages for 58 claims (used) | -0.370 | 0.741 | 0.943 | 0.830 | 290 |
+| FEVER dev, English only | -2.769 | 1.000 | 1.000 | 1.000 | 100 |
+| Combined | -0.935 | 0.783 | 0.952 | 0.859 | 390 |
+
+Recall of relevant KB passages at -0.37, by language: English 63/63 (1.00),
+Hindi 46/49 (0.94), Hinglish 40/46 (0.87). Median score of relevant passages:
+English 7.9, Hindi 6.5, Hinglish 2.5.
+
+**Eight-claim comparison, floor off vs on (correct verdicts lost: 0):**
+
+| Claim | Lang | Expected | Floor off | Floor on (-0.37) | Changed | Correct |
+|---|---|---|---|---|---|---|
+| 500 रुपये के नोट अब वैध मुद्रा नहीं हैं। | hi | FALSE | FALSE | FALSE | no | yes |
+| Rs 500 notes are no longer legal tender in India. | en | FALSE | FALSE | FALSE | no | yes |
+| Ranchi is the capital of Bihar. | en | FALSE | FALSE | FALSE | no | yes |
+| रांची झारखंड की राजधानी है। | hi | TRUE | TRUE | TRUE | no | yes |
+| Chandrayaan-3 failed to land on the Moon. | en | FALSE | FALSE | FALSE | no | yes |
+| Taj Mahal Mumbai mein hai. | hi-Latn | FALSE | FALSE | FALSE | no | yes |
+| Water boils at 50 degrees Celsius at sea level. | en | FALSE | UNVERIFIED | UNVERIFIED | no | no (numeric reasoning, Task 1.4) |
+| Donald Trump is the prime minister of India. | en | – | FALSE | FALSE | no | yes |
+
+The Trump claim is FALSE with and without the floor. Its top passage, from the
+Prime Minister of India article ("…is the current prime minister of India,
+serving since 26 May 2014"), scores 5.83, so the floor keeps it and the verifier
+refutes the claim. It was expected to become UNVERIFIED ("no relevant evidence
+found"), but it has relevant evidence. None of the eight claims triggers that
+abstention path; only the unit tests in `tests/test_relevance_floor.py` cover it.
+The floor did remove two unrelated passages (climate change, -5.2 and -5.8) for
+the water claim, without changing its verdict. The combined threshold (-0.935)
+gives the same eight verdicts.
+
+Caveats:
+1. Hinglish relevant passages score much lower than English ones (median 2.5
+   vs 7.9), so the floor may drop some relevant Hinglish evidence (6 of 46
+   relevant Hinglish KB passages fall below it). Revisit with per-language
+   thresholds in Task 1.6.
+2. The FEVER tuning set had no Hindi pairs (the machine-translated Hindi dev set
+   was lost with the Colab session, so `relevance.optional_fever_inputs` skips
+   it), and its negatives, taken from unrelated claims, were trivially separable
+   (F1 1.0). So the threshold is taken from the KB set.
+3. The KB labels were pre-suggested by Claude Code and reviewed by the
+   maintainer, who changed 4 of 290 suggestions (98.6% agreement). The
+   suggestions are kept in the CSV next to the final `relevant` column.
 
 ## Analysis
 

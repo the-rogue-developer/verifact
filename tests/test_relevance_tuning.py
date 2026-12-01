@@ -55,6 +55,35 @@ def test_fever_builder_balances_refutations_and_matches_unrelated_claims():
                    for row in negative)
 
 
+def test_fever_builder_skips_missing_optional_language_but_not_required(tmp_path, capsys):
+    from verifact.io import read_jsonl
+
+    en = tmp_path / "en.jsonl"
+    write_jsonl([
+        {"id": "apollo", "lang": "en", "source": "fever", "label": SUPPORTS,
+         "claim": "Apollo reached the Moon", "evidence": "Apollo reached the Moon in 1969."},
+        {"id": "sahara", "lang": "en", "source": "fever", "label": REFUTES,
+         "claim": "Sahara lies in Asia", "evidence": "Sahara lies in Africa."},
+        {"id": "ranchi", "lang": "en", "source": "fever", "label": SUPPORTS,
+         "claim": "Ranchi anchors Jharkhand", "evidence": "Ranchi anchors Jharkhand."},
+        {"id": "everest", "lang": "en", "source": "fever", "label": REFUTES,
+         "claim": "Everest rises above Japan", "evidence": "Everest rises above Nepal."},
+    ], en)
+    missing = tmp_path / "no_such_hindi_dev.jsonl"
+    out = tmp_path / "pairs.jsonl"
+    common = [f"relevance.fever_pairs={out.as_posix()}", "relevance.positives_per_label=2"]
+
+    _script("build_relevance_set")(["fever", "--set", *common, f"relevance.fever_inputs.en={en.as_posix()}",
+                                    f"relevance.fever_inputs.hi={missing.as_posix()}"])
+    assert "WARNING" in capsys.readouterr().err
+    rows = read_jsonl(out)
+    assert rows and {r["language"] for r in rows} == {"en"}
+
+    # English is not optional: a missing English file must stop the script.
+    with pytest.raises(SystemExit):
+        _script("build_relevance_set")(["fever", "--set", *common, f"relevance.fever_inputs.en={missing.as_posix()}"])
+
+
 def test_tuner_keeps_equal_scores_together_and_reports_polarity():
     rows = [{"relevant": True, "language": "en", "evidence_type": SUPPORTS},
             {"relevant": True, "language": "hi", "evidence_type": REFUTES},

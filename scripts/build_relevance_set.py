@@ -33,6 +33,30 @@ def kb_pairs(retriever, claims: dict, top_k: int) -> list[dict]:
     return result
 
 
+def load_fever_inputs(paths: dict, optional: list[str], parser: argparse.ArgumentParser) -> dict:
+    """Read the FEVER inputs per language, skipping missing *optional* ones with a warning.
+
+    The Hindi FEVER dev set (machine-translated, built on Colab) can be lost with
+    the Colab session and must not be re-translated just for this, so it can be
+    listed under ``optional_fever_inputs``. A missing required input (English)
+    is still an error, so a typo in a path can't silently drop a language.
+    """
+    inputs = {}
+    for language, path in paths.items():
+        if Path(path).is_file():
+            inputs[language] = read_jsonl(path)
+        elif language in optional:
+            print(f"WARNING: optional FEVER input for '{language}' not found at {path}; "
+                  f"building FEVER relevance pairs WITHOUT '{language}'. The FEVER threshold and its "
+                  f"score distribution will not cover this language (the KB set still does).",
+                  file=sys.stderr)
+        else:
+            parser.error(f"required FEVER input for '{language}' not found: {path}")
+    if not inputs:
+        parser.error("no FEVER inputs found")
+    return inputs
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kind", choices=["fever", "kb"])
@@ -43,7 +67,7 @@ def main(argv: list[str] | None = None) -> None:
     cfg = load_config(args.config, args.set)["relevance"]
 
     if args.kind == "fever":
-        inputs = {language: read_jsonl(path) for language, path in cfg["fever_inputs"].items()}
+        inputs = load_fever_inputs(cfg["fever_inputs"], cfg.get("optional_fever_inputs") or [], parser)
         rows = fever_pairs(inputs, seed=cfg["seed"], positives_per_label=cfg["positives_per_label"],
                            negative_candidates=cfg["negative_candidates"],
                            max_donor_token_overlap=cfg["max_donor_token_overlap"])

@@ -19,7 +19,9 @@ APP = str(ROOT / "app" / "streamlit_app.py")
 def app_config(tiny_nli_model_dir, tmp_path, monkeypatch):
     cfg = yaml.safe_load((ROOT / "configs" / "pipeline.yaml").read_text(encoding="utf-8"))
     cfg["retrieval"].update(corpus=str(ROOT / "data" / "sample" / "corpus_docs.jsonl"),
-                            index_dir=str(tmp_path / "no_index"), use_dense=False, use_reranker=False)
+                            index_dir=str(tmp_path / "no_index"), use_dense=False, use_reranker=False,
+                            # The floor is a re-ranker score, so it must be off when the re-ranker is.
+                            min_rerank_score=None)
     cfg["verifier"]["model_dir"] = str(tiny_nli_model_dir)
     path = tmp_path / "pipeline_test.yaml"
     path.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")

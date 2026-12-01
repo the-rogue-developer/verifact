@@ -39,7 +39,9 @@ def test_run_demo_end_to_end(sample_dir, tiny_nli_model_dir, tmp_path, capsys, m
     demo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(demo)
 
+    # min_rerank_score=null: the floor is a re-ranker score, so it must be off when the re-ranker is.
     results = demo.main(["--set", "retrieval.use_dense=false", "retrieval.use_reranker=false",
+                         "retrieval.min_rerank_score=null",
                          f"retrieval.index_dir={tmp_path / 'no_index'}",
                          f"verifier.model_dir={tiny_nli_model_dir}", "--out", str(tmp_path / "demo.json")])
     out = capsys.readouterr().out

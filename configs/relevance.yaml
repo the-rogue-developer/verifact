@@ -8,6 +8,9 @@ relevance:
   fever_inputs:
     en: data/processed/fever/dev.jsonl
     hi: data/processed/hindi/dev.jsonl
+  # Inputs that may be missing (skipped with a warning). The Hindi dev set is
+  # machine-translated on Colab and may not exist locally; English stays required.
+  optional_fever_inputs: [hi]
   fever_pairs: data/relevance/fever_pairs.jsonl
   kb_pairs: data/relevance/kb_pairs_to_label.csv
   kb_top_k: 5

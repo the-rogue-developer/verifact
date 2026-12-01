@@ -2,11 +2,13 @@ import hashlib
 import json
 import runpy
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 import yaml
 
-from verifact.experiments.tracking import MODEL_RUN_RECORD, tracking_run
+from verifact.experiments.tracking import MODEL_RUN_RECORD, _commit_for_model, tracking_run
 from verifact.io import read_jsonl
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +31,49 @@ def store(tmp_path, monkeypatch):
     directory = tmp_path / "mlruns"
     tracking = {"enabled": True, "directory": directory.as_posix(), "experiment": "verifact-test"}
     return tracking, mlflow.MlflowClient(tracking_uri=directory.as_uri())
+
+
+@pytest.mark.parametrize("config_error", [None, OSError("config unavailable")])
+def test_model_commit_falls_back_to_hub(monkeypatch, config_error):
+    from huggingface_hub import HfApi
+    from transformers import AutoConfig
+
+    config = Mock(return_value=SimpleNamespace(), side_effect=config_error)
+    model_info = Mock(return_value=SimpleNamespace(sha="b" * 40))
+    monkeypatch.setattr(AutoConfig, "from_pretrained", config)
+    monkeypatch.setattr(HfApi, "model_info", model_info)
+
+    assert _commit_for_model("org/re-ranker", "release") == "b" * 40
+    config.assert_called_once_with("org/re-ranker", revision="release")
+    model_info.assert_called_once_with("org/re-ranker", revision="release")
+
+
+def test_model_commit_prefers_pin_and_then_config_hash(monkeypatch):
+    from huggingface_hub import HfApi
+    from transformers import AutoConfig
+
+    config = Mock(return_value=SimpleNamespace(_commit_hash="a" * 40))
+    model_info = Mock()
+    monkeypatch.setattr(AutoConfig, "from_pretrained", config)
+    monkeypatch.setattr(HfApi, "model_info", model_info)
+
+    assert _commit_for_model("org/model", "c" * 40) == "c" * 40
+    config.assert_not_called()
+    assert _commit_for_model("org/model", None) == "a" * 40
+    model_info.assert_not_called()
+
+
+def test_model_commit_explains_when_both_lookups_fail(monkeypatch):
+    from huggingface_hub import HfApi
+    from transformers import AutoConfig
+
+    monkeypatch.setattr(AutoConfig, "from_pretrained", Mock(side_effect=OSError("offline")))
+    hub_error = OSError("Hub unavailable")
+    monkeypatch.setattr(HfApi, "model_info", Mock(side_effect=hub_error))
+
+    with pytest.raises(ValueError, match=r"org/model.*release.*pin a 40-character commit SHA") as error:
+        _commit_for_model("org/model", "release")
+    assert error.value.__cause__ is hub_error
 
 
 def test_disabled_tracking_needs_no_store(tmp_path):

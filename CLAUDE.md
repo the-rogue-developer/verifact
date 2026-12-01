@@ -23,6 +23,11 @@ UNVERIFIED, with a style-classifier fallback when no evidence is found.
 - Evaluate any model on many test sets: `python scripts/evaluate.py --model PATH --data A.jsonl B.jsonl`
 - GPU training runs on Colab/Kaggle via `notebooks/colab_quickstart.ipynb`, not locally
 
+## Roadmap
+- Read `ROADMAP.md` before starting new work.
+- Work on one roadmap task per branch/PR.
+- When a task is finished, tick it off in `ROADMAP.md` and update the results table in the same commit.
+
 ## Rules
 - Run `python -m pytest -q` after every code change; add a test for new logic.
 - Tests must stay offline: no model downloads (see the tiny BERT fixture in `tests/conftest.py`).

@@ -5,6 +5,8 @@ fact-checker does. It finds the factual claims, retrieves evidence from trusted
 sources, and uses a fine-tuned transformer to decide whether the evidence
 **supports** or **refutes** each claim, then shows that evidence as proof.
 
+See [ROADMAP.md](ROADMAP.md) for known limitations and the development plan.
+
 ```
 message ─► clean ─► language ID ─► claim extraction
                                         │  (per claim)

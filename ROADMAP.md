@@ -1,0 +1,261 @@
+# VeriFact — Project Context and Development Roadmap
+
+> **For the coding agent reading this:** this file explains what VeriFact is, what already works, what the known problems are, and what to build next, in order. Read it fully before changing code. Read the repo's `README.md`, `CLAUDE.md` and `RESULTS.md` too; where this file and the code disagree, **the code is the source of truth**. Tell the maintainer about the mismatch instead of guessing.
+
+---
+
+## 1. What VeriFact is
+
+VeriFact is an **evidence-based fact verification system** for short messages (WhatsApp-style forwards, headlines) written in **English, Hindi (Devanagari) and Hinglish (Hindi in Roman script)**.
+
+It does **not** classify a message as fake or real from its writing style. It works like a fact-checker:
+
+1. Cleans the message and detects its language.
+2. Extracts the check-worthy factual claims.
+3. Retrieves evidence for each claim from a knowledge base.
+4. Uses a fine-tuned NLI model to decide whether the evidence **SUPPORTS** or **REFUTES** the claim, or gives **NOT ENOUGH INFO**.
+5. Combines the per-claim results into a message verdict (**TRUE / FALSE / PARTLY VERIFIED / UNVERIFIED**) and shows the key evidence with its source.
+
+Started as a B.Tech minor project at BIT Mesra (Nov 2026). The next goal is to turn it into a deployed, real-world system.
+
+- Repo: `github.com/the-rogue-developer/verifact`
+- Maintainer: Ritikesh Kunwar
+
+---
+
+## 2. Current architecture
+
+```
+message
+  → preprocess/clean.py        NFC normalise; strip URLs, @mentions, emojis, forwarding boilerplate (EN/HI/Hinglish); keep matras and the danda (।)
+  → preprocess/langid.py       en | hi | hi-Latn (Devanagari ratio ≥ 1/3 → hi; romanised Hindi function words → hi-Latn)
+  → preprocess/claims.py       heuristic sentence filter by default, at most 5 claims; an optional check-worthiness
+                               model can be plugged in via claim_detector.model_dir (null: none trained yet)
+  → retrieval/
+       bm25.py                 BM25 (k1=1.5, b=0.75); whitespace/punctuation tokenizer, not \w, so Hindi matras survive
+       dense.py                intfloat/multilingual-e5-base + FAISS IndexFlatIP; "query: " / "passage: " prefixes
+       hybrid.py               reciprocal rank fusion (k=60) of the top 50 from each retriever
+                               → cross-encoder/mmarco-mMiniLMv2-L12-H384-v1 re-rank → top 3 passages
+  → models/classifier.py       mDeBERTa-v3-base NLI: input "[CLS] claim [SEP] evidence [SEP]", 3-way softmax
+  → pipeline/aggregate.py      rank weights 0.7^(r-1); REFUTES checked first (weighted score ≥ 0.6), then SUPPORTS ≥ 0.6, else NEI
+                               message: any REFUTES → FALSE; all SUPPORTS → TRUE; SUPPORTS + NEI → PARTLY VERIFIED; else UNVERIFIED
+                               style fallback: if all claims are NEI and a style classifier is configured (style.model_dir,
+                               null by default) with P(fake) ≥ 0.7, the UNVERIFIED verdict gets a caution note
+  → app/streamlit_app.py       demo UI
+```
+
+### Repo layout (verify against the actual repo)
+
+```
+src/verifact/
+  labels.py, io.py, config.py
+  data/        xfact.py, fever.py, tabular.py, translate.py
+  preprocess/  clean.py, langid.py, claims.py
+  baselines/   tfidf.py
+  models/      train_classifier.py, classifier.py
+  retrieval/   corpus.py, bm25.py, dense.py, hybrid.py
+  pipeline/    aggregate.py, pipeline.py, build.py
+  eval/        metrics.py
+scripts/       prepare_data.py (fever | hindi | style | corpus), fetch_factchecks.py, fetch_wikipedia.py,
+               train.py, train_tfidf.py, evaluate.py (--two-way), build_index.py, verify.py, run_demo.py,
+               translate_pairs.py, check_overlap.py, run_colab.sh, run_colab_hindi.sh, run_kaggle_translate.sh
+configs/       nli_fever.yaml, nli_hindi.yaml, style_bert.yaml, claim_detector.yaml, pipeline.yaml
+app/           streamlit_app.py
+notebooks/     colab_quickstart.ipynb, colab_experiments.ipynb (logged Colab runs), demo_setup.md
+data/          sample/ (small corpus, NLI and demo-forward files for tests and the demo),
+               wiki_topics_en.txt, wiki_topics_hi.txt (Wikipedia titles for fetch_wikipedia.py)
+tests/         offline pytest suite (incl. test_fp16_checkpoint.py; tiny-model end-to-end training test)
+```
+
+Key config: `configs/pipeline.yaml`. Corpus at `data/corpus/passages.jsonl` (rows need unique `id` and `text`, optional `title`/`source`/`url`); index at `artifacts/index`; verifier at `artifacts/nli_hindi/best`.
+
+### Training setup
+- **Stage 1:** mDeBERTa-v3-base on 20,000 FEVER pairs (`copenlu/fever_gold_evidence`), 1 epoch, fp16, class-weighted cross-entropy, seed 42. 625 steps, about 6.5 min on a Colab T4. These are `--set` overrides in `scripts/run_colab.sh`; the defaults in `configs/nli_fever.yaml` are `max_train: 60000` and 2 epochs.
+- **Stage 2 (Hindi):** 3,999 FEVER pairs machine-translated with NLLB-200 distilled 600M (3,000 Hindi claim + English evidence, 999 fully Hindi), plus 2,000 English FEVER rows mixed in (train 5,401 / dev 199 / test 399), 2 epochs, learning rate 1.5e-5. The 2 epochs are a `--set` override in `scripts/run_colab_hindi.sh`; `configs/nli_hindi.yaml` defaults to 4. Splits are grouped by the original English claim, and the English originals of dev/test claims are dropped from the mixed-in FEVER rows, so the Hindi train and test sets share no claims.
+
+### Gotchas already solved (do not reintroduce)
+- transformers 5 loads the fp16 mDeBERTa checkpoint as fp16, which breaks AMP ("Attempting to unscale FP16 gradients"). **Call `model.float()` after `from_pretrained`**, both in training and in the Verifier.
+- Use `truncation="longest_first"`. Evidence-only truncation crashes on X-Fact claims that exceed the max length by themselves.
+- transformers 5 removed `warmup_ratio`; compute `warmup_steps` instead.
+- Streamlit in Colab needs `--server.enableCORS false --server.enableXsrfProtection false` and `output.serve_kernel_port_as_iframe(8501)`.
+- **X-Fact Hindi is 100% "false"** (two debunking sources), so a model can score 100% on it just by recognising Hindi. **Never train on it**; use it only for REFUTES recall. `evaluate.py` warns on single-class test sets; keep that check.
+
+---
+
+## 3. Current results (baseline to beat)
+
+| Evaluation | Model | Accuracy | Macro-F1 |
+|---|---|---|---|
+| FEVER dev (10,000, 3-way) | TF-IDF + LR, claim only | 0.576 | 0.578 |
+| FEVER dev | TF-IDF + LR, claim + evidence | 0.582 | 0.573 |
+| FEVER dev | mDeBERTa stage 1 | 0.836 | 0.837 |
+| FEVER dev | mDeBERTa stage 2 | 0.850 | 0.850 |
+| Hindi translated test (n=399) | stage 1, zero-shot | 0.769 | 0.767 |
+| Hindi translated test | stage 2 | 0.807 | 0.804 |
+| X-Fact test, 3-way | stage 1 | 0.358 | 0.287 |
+| X-Fact test, 2-way | stage 1 | 0.421 | 0.341 (predicts S 2,586 / R 187) |
+| X-Fact OOD, 2-way | stage 1 | 0.256 | 0.226 |
+| X-Fact, in-domain reference | TF-IDF claim + evidence trained on X-Fact | 0.752 | 0.748 |
+| X-Fact Hindi, REFUTES recall (2-way) | stage 1 → stage 2 | 4/149 → 2/149 | — |
+
+Sources: the TF-IDF and stage-1 rows are logged in `RESULTS.md`. The stage-2 rows, the Hindi translated-test rows and the X-Fact Hindi recall come from the logged output of `scripts/run_colab_hindi.sh` in `notebooks/colab_experiments.ipynb`; they are not in `RESULTS.md` yet.
+
+Knowledge base: **1,781 passages** from 493 documents (390 English and 70 Hindi Wikipedia lead sections, plus 33 demo documents), 120-word chunks with 30-word overlap.
+
+Demo: 6 of 7 single-claim tests correct (logged in `notebooks/colab_experiments.ipynb`; the miss is "Water boils at 50 degrees Celsius", which came back UNVERIFIED).
+
+### Known weaknesses (these drive the roadmap)
+1. **Lexical overlap bias:** on real fact-checks the model predicts SUPPORTS about 93% of the time, because the evidence snippets repeat the claim.
+2. **Indirect denials:** "the RBI has not announced any such plan" reads as NEI, not REFUTES. FEVER only teaches direct contradiction.
+3. **Numeric reasoning:** "water boils at 50 °C" is not refuted by "100 °C".
+4. **No relevance floor:** retrieval always returns its top-3 passages, even unrelated ones.
+5. **Tiny, static knowledge base**, so newer claims get no evidence.
+6. Hindi training data is machine-translated; results come from one seed; there is no control run for stage 2; the claim extraction rules and aggregation thresholds were set by hand.
+
+---
+
+## 4. Roadmap
+
+Work through the phases in order. Each task has **acceptance criteria**. A task is done only when its criteria pass and the tests are green.
+
+### Phase 1: Short term (fix the known weaknesses, make the results trustworthy)
+
+**1.1 Experiment tracking and reproducibility**
+- Add MLflow (local file store) or Weights & Biases logging to `train.py` and `evaluate.py`: config, git commit, dataset hash, metrics, confusion matrix.
+- Add DVC (or a manifest with SHA-256 hashes) for `data/` and `artifacts/`.
+- ✅ Every run in `RESULTS.md` can be traced to a config, a commit and a data version.
+
+**1.2 Full-scale, multi-seed training**
+- Train stage 1 on all of FEVER train (about 228K) for 2–3 epochs; run seeds {13, 42, 2026}.
+- Add the **stage-2 control run**: the same number of extra English rows instead of Hindi, so the Hindi effect can be measured on its own.
+- ✅ `RESULTS.md` reports mean ± std over seeds, plus the control comparison.
+
+**1.3 Real fact-check training data**
+- Extend `scripts/fetch_factchecks.py` to pull Google Fact Check Tools API results for English and Hindi, with publisher, rating and URL. Map the ratings to S/R with an explicit, configurable mapping table.
+- Add IndicClaimBuster loading behind a flag (the data is gated, so the code must work without it).
+- Build a fact-check-style training set: the claim plus a passage from the fact-check article.
+- Split by **publisher and time**, not randomly, to avoid leakage.
+- ✅ New stage-3 config `configs/nli_factcheck.yaml`; X-Fact 2-way macro-F1 and X-Fact Hindi REFUTES recall are both reported before and after.
+
+**1.4 Debiasing data**
+- Generate contrastive pairs: (a) evidence that repeats the claim verbatim and then debunks it, labelled REFUTES; (b) numeric perturbations (changed numbers, dates, units) with the correct label; (c) indirect-denial templates ("no such announcement", "the claim is baseless") labelled REFUTES.
+- Add an evaluation slice for each bias type in `eval/` (overlap-bias slice, numeric slice, denial slice).
+- ✅ The share of SUPPORTS predictions on X-Fact moves toward the gold rate (about 41.5%) without FEVER dev dropping more than 1 point.
+
+**1.5 Retrieval relevance floor**
+- Add `min_rerank_score` to `pipeline.yaml`. If no passage clears it, return UNVERIFIED with the reason "no relevant evidence found" and skip the verifier.
+- Tune the threshold on a labelled dev set of relevant and irrelevant (claim, passage) pairs.
+- ✅ Unit test: an unrelated claim returns UNVERIFIED with that reason; the demo examples still pass.
+
+**1.6 Calibration and threshold tuning**
+- Fit temperature scaling on the dev set; tune the 0.6 thresholds and the 0.7 rank decay with a small grid search on a held-out set.
+- ✅ Report the expected calibration error before and after; tuned values go in config, not code.
+
+### Phase 2: Medium term (more capability)
+
+**2.1 Production retrieval backend**
+- Put retrieval behind an interface (`Retriever` protocol) and add backends: **Qdrant** (dense) and **OpenSearch** (BM25). Keep FAISS and rank_bm25 as the default local backend.
+- Incremental indexing: add or update documents without a full rebuild.
+- ✅ Same top-k results on the 1,781-passage corpus across backends (within tolerance); integration tests run with docker-compose.
+
+**2.2 Bigger, fresher knowledge base**
+- Ingestion jobs: full English and Hindi Wikipedia (lead sections first, then full articles), fact-check sites (Alt News, BOOM, Factly, PIB Fact Check) via RSS/API or scraping that respects robots.txt and each site's terms, and the Google Fact Check API.
+- Each document stores `source`, `url`, `published_at`, `language` and `fetched_at`.
+- Orchestrate with **Prefect** (or Airflow): fetch → clean → chunk → embed → upsert.
+- ✅ Daily scheduled run; documents are de-duplicated; the corpus size is logged per source.
+
+**2.3 Existing fact-check matching (claim matching)**
+- Before verifying, search an index of already fact-checked claims (multilingual embedding similarity). If there's a strong match, return that fact-check's verdict and link directly.
+- ✅ The response says whether the verdict came from a matched fact-check or from fresh verification.
+
+**2.4 Trained claim detector**
+- Train a check-worthiness classifier (ClaimBuster / CLEF CheckThat! data, plus translated Hindi). Wire it through `claim_detector.model_dir`, with the heuristic as fallback.
+- ✅ Precision and recall reported against the heuristic on a labelled sample of forwards.
+
+**2.5 More Indian languages**
+- Add bn, ta, te, mr (and their romanised forms where relevant): language ID, cleaning rules, NLLB translation of the training data, and per-language test sets.
+- ✅ Per-language metrics table; no regression on en/hi/hi-Latn.
+
+**2.6 OCR for screenshot forwards**
+- Accept images: PaddleOCR or Tesseract (with the `hin` language pack) → text → the existing pipeline.
+- ✅ Works on a test set of real forward screenshots; OCR confidence is shown to the user.
+
+**2.7 Natural-language explanations**
+- Generate a one-sentence explanation from the claim, the key evidence and the verdict (a small instruction-tuned LLM or templates). The explanation must quote only text from the evidence.
+- ✅ Checks that every explanation is grounded in the retrieved evidence; no explanation is shown for UNVERIFIED.
+
+### Phase 3: Long term (real-world deployment)
+
+**3.1 Serving API**
+- FastAPI service: `POST /verify` (text or image) → JSON with the verdict, the per-claim results, the evidence, the sources, the model version and the latency. Also `GET /health` and `GET /version`.
+- Export the verifier and re-ranker to **ONNX** and quantise them to int8 for CPU serving; keep a PyTorch fallback.
+- **Redis** cache keyed on the normalised message hash.
+- ✅ p95 latency target on CPU defined and measured; an OpenAPI spec is generated; load test with Locust or k6.
+
+**3.2 Containerisation and CI/CD**
+- Dockerfiles for api, worker (ingestion) and app; `docker-compose.yml` for the local stack (api, qdrant, opensearch, redis, postgres).
+- GitHub Actions: lint (ruff), type check (mypy), tests, image build, push to a registry, deploy to staging.
+- ✅ One command brings the full stack up locally; CI runs on every pull request.
+
+**3.3 Data store and feedback loop**
+- **PostgreSQL**: messages (hashed, with PII removed), claims, verdicts, evidence ids, model version, user feedback (correct/incorrect plus an optional comment).
+- Feedback becomes a labelled queue for review; reviewed items go into the next training set.
+- ✅ A privacy note in the README; phone numbers and names are removed before anything is stored.
+
+**3.4 User channels**
+- **Telegram bot** first (free, easy to launch): forward a message or screenshot and get the verdict and source back.
+- **WhatsApp tipline** through the WhatsApp Business Cloud API (needs Meta business verification; billed per conversation).
+- **Web app** (Next.js) and a **Chrome extension** (Manifest V3) that checks selected text.
+- ✅ Each channel calls the same API; rate limiting and abuse protection are in place.
+
+**3.5 Monitoring and MLOps**
+- Prometheus metrics (requests, latency, verdict distribution, cache hit rate) with Grafana dashboards.
+- **Evidently** for drift in input language mix, topics and verdict distribution; alert when SUPPORTS share or UNVERIFIED rate jumps.
+- A model registry (MLflow): staging and production models; shadow-test a new model before promoting it.
+- ✅ A dashboard exists; a drift report runs weekly; a model can be rolled back with one config change.
+
+**3.6 Hosting**
+- Start: Hugging Face Spaces, Render or a single cloud VM (student credits).
+- Scale: Kubernetes (GKE/EKS) with autoscaling, a managed Postgres and a managed vector DB.
+- ✅ Infrastructure written as code (Terraform or Helm charts) once on Kubernetes.
+
+**3.7 Research extensions (optional)**
+- Compare the trained verifier with a retrieval-augmented LLM verdict, and try a hybrid (the LLM explains, the verifier gives a calibrated verdict).
+- Live web search for breaking-news claims that the knowledge base can't cover yet.
+- Multimodal checks (whether an image is out of context or edited).
+
+---
+
+## 5. Target tech stack
+
+| Layer | Now | Target |
+|---|---|---|
+| Models | PyTorch, HF Transformers, Sentence-Transformers | + ONNX Runtime (int8), optional Triton or vLLM |
+| Retrieval | rank_bm25, FAISS flat | OpenSearch (BM25), Qdrant (vectors), Redis cache |
+| Data pipelines | scripts | Prefect/Airflow, Scrapy, Google Fact Check API |
+| Storage | JSONL files | PostgreSQL + object storage for artifacts |
+| Serving | Streamlit demo | FastAPI + Docker; Streamlit kept as an internal demo |
+| Channels | — | Telegram bot, WhatsApp Cloud API, Next.js web, Chrome extension |
+| OCR | — | PaddleOCR / Tesseract (hin) |
+| MLOps | YAML configs, seed 42 | MLflow/W&B, DVC, GitHub Actions, Prometheus + Grafana, Evidently |
+| Hosting | Google Colab | HF Spaces/Render → Kubernetes |
+
+---
+
+## 6. Rules for the agent
+
+- **Never commit** model weights, datasets, `.env` files, API keys or tokens. Use `.env` + `.env.example`; keep them in `.gitignore`.
+- **Keep the offline test suite passing** (`pytest`), and add tests for every new module. Tests must not need the network or a GPU; mock external APIs.
+- **Do not change the evaluation protocol silently.** If a metric or a split changes, update `RESULTS.md` and say why.
+- **Never train on X-Fact Hindi** or on any test split. Run `scripts/check_overlap.py` (or its extended form) whenever a new training set is built.
+- Keep everything configurable through `configs/*.yaml`; no magic numbers in code.
+- Keep the CPU-only path working (laptop demo) even after the GPU and serving work.
+- Respect the terms of use and robots.txt of every scraped source; store the source URL with every document.
+- Make small, reviewable pull requests, one roadmap task each, with a short summary and before/after metrics where relevant.
+- If something in this file conflicts with the code, **stop and report it**; do not guess.
+
+---
+
+## 7. Suggested first prompt for the agent
+
+> Read `ROADMAP.md`, `README.md`, `CLAUDE.md` and `RESULTS.md`, then explore the repo. Summarise the current architecture in under 20 lines and list any mismatches between `ROADMAP.md` and the code. Then propose a plan for **Phase 1, Task 1.1** (experiment tracking), listing the files to create or change, and wait for my approval before writing code.

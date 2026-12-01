@@ -30,17 +30,22 @@ def reciprocal_rank_fusion(result_lists: list[list[tuple[str, float]]], k: int =
 
 
 class CrossEncoderReranker:
-    def __init__(self, model_name: str, device: str | None = None, batch_size: int = 32):
+    def __init__(self, model_name: str, device: str | None = None, batch_size: int = 32,
+                 revision: str | None = None):
         from sentence_transformers import CrossEncoder
-        self.model = CrossEncoder(model_name, device=device)
+        model_options = {"revision": revision} if revision else {}
+        self.model = CrossEncoder(model_name, device=device, **model_options)
         self.batch_size = batch_size
+
+    def score_pairs(self, pairs: list[tuple[str, str]]) -> list[float]:
+        if not pairs:
+            return []
+        return [float(score) for score in self.model.predict(pairs, batch_size=self.batch_size)]
 
     def rerank(self, query: str, candidates: list[tuple[str, str]]) -> list[tuple[str, float]]:
         """candidates: list of (passage_id, passage_text)."""
-        if not candidates:
-            return []
-        scores = self.model.predict([(query, text) for _, text in candidates], batch_size=self.batch_size)
-        return sorted(((pid, float(s)) for (pid, _), s in zip(candidates, scores)), key=lambda x: -x[1])
+        scores = self.score_pairs([(query, text) for _, text in candidates])
+        return sorted(((pid, score) for (pid, _), score in zip(candidates, scores)), key=lambda x: -x[1])
 
 
 class HybridRetriever:
@@ -58,9 +63,10 @@ class HybridRetriever:
         self.rrf_k = rrf_k
 
     def search(self, query: str, k: int = 5) -> list[dict]:
-        """Return the top-k passages as dicts with an added 'score'."""
+        """Return the top passages with their ranking score and optional re-ranker score."""
         lists = [r.search(query, self.candidates) for r in self.retrievers]
         fused = reciprocal_rank_fusion(lists, k=self.rrf_k, weights=self.weights)[: self.candidates]
         if self.reranker is not None:
             fused = self.reranker.rerank(query, [(pid, self._text(self.by_id[pid])) for pid, _ in fused])
+            return [{**self.by_id[pid], "score": score, "rerank_score": score} for pid, score in fused[:k]]
         return [{**self.by_id[pid], "score": score} for pid, score in fused[:k]]

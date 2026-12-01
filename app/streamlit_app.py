@@ -84,6 +84,8 @@ if st.button("Check", type="primary") and message.strip():
     for i, c in enumerate(result.claims, 1):
         with st.expander(f"Claim {i}: {c.claim}", expanded=True):
             st.markdown(f"**{CLAIM_BADGE.get(c.label, c.label)}** · {c.confidence:.0%}")
+            if c.reason and c.reason != result.note:
+                st.caption(c.reason)
             if c.best_evidence:
                 st.markdown("**Key evidence**")
                 st.write(c.best_evidence["text"])
@@ -96,7 +98,9 @@ if st.button("Check", type="primary") and message.strip():
             if show_all:
                 for j in c.evidence:
                     probs = ", ".join(f"{k}: {v:.2f}" for k, v in j.probs.items())
-                    st.markdown(f"- {j.passage['text'][:300]}  \n  `{probs}`")
+                    score = j.passage.get("rerank_score")
+                    score_text = f" · re-ranker {score:.3f}" if score is not None else ""
+                    st.markdown(f"- {j.passage['text'][:300]}{score_text}  \n  `{probs}`")
 
 st.sidebar.markdown("---")
 st.sidebar.caption("Verdicts are model predictions, not professional fact-checks. "

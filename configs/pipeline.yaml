@@ -9,7 +9,12 @@ retrieval:
   query_prefix: "query: "                # E5 models need these prefixes; set "" for LaBSE
   passage_prefix: "passage: "
   use_reranker: true
+  min_rerank_score: -0.37               # raw cross-encoder score; null disables filtering.
+                                        # Tuned on 290 labelled KB pairs (data/relevance/tuning.json, KB
+                                        # threshold -0.369701505). -0.37 keeps the same passages; -0.3697
+                                        # would drop the relevant passage that sits exactly on the threshold.
   reranker_model: cross-encoder/mmarco-mMiniLMv2-L12-H384-v1   # multilingual cross-encoder
+  reranker_revision: 1427fd652930e4ba29e8149678df786c240d8825   # Hub commit the relevance floor was tuned with
   candidates: 50
   bm25_weight: 1.0
   dense_weight: 1.0

@@ -13,11 +13,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Protocol
 
+from ..labels import NEI
 from ..preprocess.claims import ClaimExtractor
 from ..preprocess.clean import clean_text
 from ..preprocess.langid import detect_language
 from ..retrieval.corpus import passage_text
-from .aggregate import EvidenceJudgement, MessageVerdict, aggregate_claim, aggregate_message
+from .aggregate import (NO_RELEVANT_EVIDENCE, ClaimVerdict, EvidenceJudgement, MessageVerdict,
+                        aggregate_claim, aggregate_message)
 
 
 class SearchFn(Protocol):
@@ -34,6 +36,7 @@ class PipelineSettings:
     claim_threshold: float = 0.6
     rank_decay: float = 0.7
     style_threshold: float = 0.7
+    min_rerank_score: float | None = None
 
 
 class VeriFactPipeline:
@@ -71,11 +74,20 @@ class VeriFactPipeline:
         claim_verdicts = []
         for claim in claims:
             passages = self.retriever.search(claim, k=self.s.top_k_evidence)
+            retrieved_passages = None
+            if self.s.min_rerank_score is not None:
+                retrieved_passages = passages
+                passages = [p for p in passages if p["rerank_score"] >= self.s.min_rerank_score]
+                if not passages:
+                    claim_verdicts.append(ClaimVerdict(claim, NEI, 0.0, reason=NO_RELEVANT_EVIDENCE,
+                                                        retrieved_passages=retrieved_passages))
+                    continue
             probs = self.verifier.predict([claim] * len(passages),
                                           [passage_text(p) for p in passages])
             judgements = [EvidenceJudgement(p, pr) for p, pr in zip(passages, probs)]
-            claim_verdicts.append(aggregate_claim(claim, judgements, self.s.claim_threshold,
-                                                  self.s.rank_decay))
+            verdict = aggregate_claim(claim, judgements, self.s.claim_threshold, self.s.rank_decay)
+            verdict.retrieved_passages = retrieved_passages
+            claim_verdicts.append(verdict)
 
         style_prob = self.style_scorer(text) if self.style_scorer else None
         return aggregate_message(claim_verdicts, lang, style_prob, self.s.style_threshold)

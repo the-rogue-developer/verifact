@@ -9,6 +9,10 @@ venv/
 data/raw/
 data/processed/
 data/corpus/
+data/relevance/*
+# small, no personal data: the labelled KB set and the tuning report behind min_rerank_score
+!data/relevance/kb_pairs_to_label.csv
+!data/relevance/tuning.json
 artifacts/
 # results/*.json is committed on purpose: small metric files referenced from RESULTS.md
 wandb/

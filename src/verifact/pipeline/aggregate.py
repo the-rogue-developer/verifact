@@ -19,6 +19,8 @@ from dataclasses import asdict, dataclass, field
 
 from ..labels import NEI, REFUTES, SUPPORTS
 
+NO_RELEVANT_EVIDENCE = "no relevant evidence found"
+
 
 @dataclass
 class EvidenceJudgement:
@@ -33,6 +35,8 @@ class ClaimVerdict:
     confidence: float
     evidence: list[EvidenceJudgement] = field(default_factory=list)
     best_evidence: dict | None = None
+    reason: str | None = None
+    retrieved_passages: list[dict] | None = None
 
 
 @dataclass
@@ -45,7 +49,12 @@ class MessageVerdict:
     note: str = ""
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        result = asdict(self)
+        for claim in result["claims"]:
+            for field_name in ("reason", "retrieved_passages"):
+                if claim[field_name] is None:
+                    del claim[field_name]
+        return result
 
 
 def rank_weights(n: int, decay: float = 0.7) -> list[float]:
@@ -89,7 +98,8 @@ def aggregate_message(claims: list[ClaimVerdict], language: str,
         conf = max(c.confidence for c in claims if c.label == SUPPORTS)
         return MessageVerdict("PARTLY VERIFIED", conf, language, claims, style_fake_prob,
                               "Some claims are supported; no evidence was found for the others.")
-    note = "No supporting or refuting evidence found in the knowledge base."
+    note = (NO_RELEVANT_EVIDENCE if all(c.reason == NO_RELEVANT_EVIDENCE for c in claims)
+            else "No supporting or refuting evidence found in the knowledge base.")
     if style_fake_prob is not None and style_fake_prob >= style_threshold:
         note += f" The writing style looks like typical misinformation ({style_fake_prob:.0%}); treat with caution."
     return MessageVerdict("UNVERIFIED", 0.0, language, claims, style_fake_prob, note)

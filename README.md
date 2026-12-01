@@ -155,6 +155,52 @@ Regenerate it after intentional data changes. When building new
 training data, run the overlap check against evaluation splits and exclude
 X-Fact Hindi from training.
 
+## Tune the retrieval relevance floor
+
+The floor is disabled by default. The commands below use the re-ranker and
+paths in `configs/pipeline.yaml`. First build FEVER-style pairs from
+`data/processed/fever/dev.jsonl` and `data/processed/hindi/dev.jsonl`. Provide
+the translated FEVER Hindi dev split at the latter path. You can set another
+path with `--set relevance.fever_inputs.hi=PATH`. If you have romanized FEVER
+dev pairs, pass `relevance.fever_inputs.hi-Latn=PATH` as another override.
+Otherwise Hinglish scores come from the KB set.
+
+```bash
+python scripts/build_relevance_set.py fever
+python scripts/build_relevance_set.py kb
+```
+
+The KB export retrieves up to five passages per claim from
+`data/corpus/passages.jsonl`. Open `data/relevance/kb_pairs_to_label.csv` and
+fill every `relevant` cell with `yes` or `no`. Any passage that helps settle
+the claim is relevant, including evidence that refutes it. Keep the CSV in
+UTF-8. The FEVER positives are balanced between SUPPORTS and REFUTES for each
+available language. The retrieved FEVER negatives are heuristic, so review a
+sample for accidentally relevant pairs before interpreting the scores.
+
+Install the tracking dependency with `python -m pip install -r requirements-tracking.txt`.
+In PowerShell, run `$env:MLFLOW_ALLOW_FILE_STORE = "true"`. Then run
+
+```bash
+python scripts/tune_relevance.py
+python scripts/compare_relevance.py
+```
+
+The tuner writes `data/relevance/tuning.json` and an MLflow run with separate
+FEVER, KB, and combined thresholds, evidence-type precision and recall, and
+English, Hindi, and Hinglish score distributions. Each evidence-type precision
+uses the irrelevant pairs as its comparison group. The proposed threshold comes
+from the KB pairs, which match the deployed passage format. The comparison runs
+all eight claims twice against the same corpus and checkpoint and writes
+`data/relevance/demo_comparison.json`. It reports which verdicts changed and
+flags any correct verdict that became incorrect. The eight claims also appear
+in the KB annotation set, so treat the comparison as a regression check.
+If it reports zero regressions, you can copy `proposed_threshold` to
+`retrieval.min_rerank_score` and pin `retrieval.reranker_revision` to the
+recorded revision. Otherwise leave the floor `null` and inspect the lost
+evidence. To test a different value, run
+`python scripts/compare_relevance.py --set relevance.threshold=VALUE`.
+
 ## Experiments for the report
 
 | # | Experiment | What it shows |

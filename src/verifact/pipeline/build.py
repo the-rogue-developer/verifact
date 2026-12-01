@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 from ..labels import FAKE
@@ -37,7 +38,8 @@ def build_retriever(cfg: dict, passages: list[dict] | None = None) -> HybridRetr
     if not retrievers:
         raise ValueError("Enable at least one of use_bm25 / use_dense")
 
-    reranker = CrossEncoderReranker(rcfg["reranker_model"]) if rcfg.get("use_reranker") else None
+    reranker = (CrossEncoderReranker(rcfg["reranker_model"], revision=rcfg.get("reranker_revision"))
+                if rcfg.get("use_reranker") else None)
     return HybridRetriever(passages, retrievers, weights, reranker,
                            candidates=rcfg.get("candidates", 50))
 
@@ -45,6 +47,13 @@ def build_retriever(cfg: dict, passages: list[dict] | None = None) -> HybridRetr
 def build_pipeline(cfg: dict) -> VeriFactPipeline:
     from ..models.classifier import TextClassifier, Verifier
 
+    retrieval = cfg["retrieval"]
+    floor = retrieval.get("min_rerank_score")
+    if floor is not None:
+        if isinstance(floor, bool) or not isinstance(floor, (int, float)) or not math.isfinite(floor):
+            raise ValueError("retrieval.min_rerank_score must be a finite number or null")
+        if not retrieval.get("use_reranker"):
+            raise ValueError("retrieval.min_rerank_score requires retrieval.use_reranker: true")
     retriever = build_retriever(cfg)
     verifier = Verifier(cfg["verifier"]["model_dir"])
 
@@ -68,5 +77,6 @@ def build_pipeline(cfg: dict) -> VeriFactPipeline:
         claim_threshold=p.get("claim_threshold", 0.6),
         rank_decay=p.get("rank_decay", 0.7),
         style_threshold=p.get("style_threshold", 0.7),
+        min_rerank_score=floor,
     )
     return VeriFactPipeline(retriever, verifier, extractor, style_scorer, None, settings)

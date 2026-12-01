@@ -56,10 +56,18 @@ Choose a T4 GPU and enable Internet. Attach a private input dataset containing
 `train.jsonl`, `dev.jsonl`, and `translated_test.jsonl` for Hindi. Use the
 copy-path action in Kaggle to find its mount point.
 
+Kaggle's T4 machine has two GPUs. K1 makes only one visible. With both, the
+Trainer wraps the model in `nn.DataParallel`, and the first smoke run measured
+1.9 s per 64-example step (34 examples/s), slower per example than one T4
+(0.54 s per 32-example step, 59 examples/s, in the logged Colab run).
+
 ### K1. Paths and checkpoint persistence
 
 ```python
 from pathlib import Path
+import os
+
+os.environ["CUDA_VISIBLE_DEVICES"] = "0"  # one T4; set before torch initialises CUDA
 
 REPO = Path("/kaggle/working/verifact")
 BASE_STATE = Path("/kaggle/working/verifact-full-training")

@@ -29,7 +29,19 @@ def check_overlap(train: list[dict], held_out: dict[str, list[dict]]) -> None:
             raise ValueError(f"Overlap check failed: {n} {name} rows match training claims or originals")
 
 
-def prepare_splits(inputs: dict[str, str], target: Path, limit: int | None, sample_seed: int) -> dict:
+def _sample(rows: list[dict], limit: int | None, seed: int) -> list[dict]:
+    if limit is None or len(rows) <= limit:
+        return rows
+    indices = sorted(random.Random(seed).sample(range(len(rows)), limit))
+    return [rows[i] for i in indices]
+
+
+def prepare_splits(inputs: dict[str, str], target: Path, limit: int | None, sample_seed: int,
+                   *, evaluation_limit: int | None = None) -> dict:
+    if limit is not None and limit < 1:
+        raise ValueError("Training sample limit must be positive")
+    if evaluation_limit is not None and evaluation_limit < 1:
+        raise ValueError("Evaluation limit must be positive")
     input_files = {role: fingerprint_path(path)["sha256"] for role, path in inputs.items()}
     english = read_jsonl(inputs["fever_train"])
     fever_dev = read_jsonl(inputs["fever_dev"])
@@ -109,15 +121,10 @@ def prepare_splits(inputs: dict[str, str], target: Path, limit: int | None, samp
         raise ValueError("Hindi continuation must contain translated FEVER training rows")
     if not eligible:
         raise ValueError("No eligible FEVER training rows after overlap filtering")
-    if limit is None:
-        stage_1 = eligible
-    else:
-        indices = sorted(random.Random(sample_seed).sample(range(len(eligible)), min(limit, len(eligible))))
-        stage_1 = [eligible[i] for i in indices]
-
-    splits = {"stage1": stage_1, "hindi": hindi_train, "control": english_control}
+    splits = {"stage1": _sample(eligible, limit, sample_seed), "hindi": hindi_train, "control": english_control}
     for rows in splits.values():
         check_overlap(rows, held_out)
+    held_out = {name: _sample(rows, evaluation_limit, sample_seed) for name, rows in held_out.items()}
     manifests = {}
     for name, rows in {**splits, **held_out}.items():
         path = target / f"{name}.jsonl"

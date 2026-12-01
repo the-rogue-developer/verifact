@@ -29,6 +29,13 @@ matrix:
   profiles:
     full: null
     fallback-100k: 100000
+    smoke: 5000
+  smoke:
+    seed: 42
+    stage1_steps: 300
+    continuation_steps: 100
+    checkpoint_step: 150
+    evaluation_limit: 500
   sample_seed: 42
   hindi_config: configs/nli_hindi_full.yaml
   control_config: configs/nli_control.yaml

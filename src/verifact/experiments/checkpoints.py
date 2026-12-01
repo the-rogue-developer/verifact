@@ -14,6 +14,24 @@ GIB = 1024 ** 3
 READY = "complete.json"
 
 
+class CheckpointPause(Exception):
+    """The smoke run saved its checkpoint and is ready for a restart."""
+
+
+def matrix_locations(root: Path, scratch: Path, dataset: str | None, profile: str) -> tuple[Path, Path, str | None]:
+    """Use independent state, scratch, and rolling backup for the smoke profile."""
+    if profile == "smoke":
+        return root.with_name(f"{root.name}-smoke"), scratch.with_name(f"{scratch.name}-smoke"), (
+            f"{dataset}-smoke" if dataset else None)
+    return root, scratch, dataset
+
+
+def check_storage_profile(root: Path, profile: str) -> None:
+    if ((profile == "smoke" and any((root / name).exists() for name in ("full", "fallback-100k")))
+            or (profile != "smoke" and (root / "smoke").exists())):
+        raise ValueError("Smoke and production matrix state must use separate directories")
+
+
 def directory_bytes(path: Path) -> int:
     return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
 
@@ -26,7 +44,8 @@ def check_disk(root: Path, scratch: Path, cfg: dict, active_bytes: int = 0,
     checkpoint = int(cfg["checkpoint_gib"] * GIB)
     final = int(cfg["final_model_gib"] * GIB)
     reserve = int(cfg["reserve_gib"] * GIB)
-    storage_needed = reserve if finished else max(0, 2 * checkpoint - active_bytes) + final + reserve
+    slots = cfg.get("persistent_checkpoint_slots", 2)
+    storage_needed = reserve if finished else max(0, slots * checkpoint - active_bytes) + final + reserve
     scratch_needed = 0 if finished else 2 * checkpoint + final + reserve
     if cfg.get("kaggle_backup_dataset") and not finished:
         scratch_needed += used + storage_needed
@@ -93,7 +112,7 @@ class CheckpointStore:
         print(f"Resuming from {latest.name}", flush=True)
         return destination
 
-    def save(self, local: Path) -> None:
+    def save(self, local: Path, *, publish: bool = True) -> None:
         required = {"optimizer.pt", "scheduler.pt", "rng_state.pth", "trainer_state.json"}
         if self.amp:
             required.add("scaler.pt")
@@ -121,7 +140,7 @@ class CheckpointStore:
         self.partial.replace(self.root / local.name)
         print(f"Saved {local.name}: {directory_bytes(local)/GIB:.2f} GiB; "
               f"active storage={directory_bytes(self.root)/GIB:.2f} GiB", flush=True)
-        if self.publish:
+        if publish and self.publish:
             self.publish()
 
     def clear(self) -> None:

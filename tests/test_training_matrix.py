@@ -1,5 +1,6 @@
 import json
 import runpy
+import shutil
 from pathlib import Path
 
 import pytest
@@ -52,13 +53,7 @@ def test_split_audit_excludes_originals_and_matches_control(inputs, tmp_path):
         prepare_splits(inputs, tmp_path / "output", None, 42)
 
 
-def test_matrix_tiny_models_track_evaluate_skip_and_report(inputs, tiny_model_dir, tmp_path, monkeypatch):
-    mlflow = pytest.importorskip("mlflow")
-    from verifact.experiments import training_matrix
-
-    monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", "true")
-    monkeypatch.setenv("MLFLOW_DISABLE_TELEMETRY", "true")
-    entry = runpy.run_path(str(ROOT / "scripts" / "run_training_matrix.py"))["main"]
+def _tiny_matrix_config(inputs, tiny_model_dir, tmp_path):
     root = tmp_path / "matrix"
     child_path = tmp_path / "continuation.yaml"
     child = {"task": {"type": "pair"}, "model": {"max_length": 64},
@@ -74,6 +69,17 @@ def test_matrix_tiny_models_track_evaluate_skip_and_report(inputs, tiny_model_di
                    "checkpoint_gib": 0.001, "final_model_gib": 0.001, "reserve_gib": 0,
                    "evaluation_batch_size": 2, "inputs": inputs},
     }
+    return config, root
+
+
+def test_matrix_tiny_models_track_evaluate_skip_and_report(inputs, tiny_model_dir, tmp_path, monkeypatch):
+    mlflow = pytest.importorskip("mlflow")
+    from verifact.experiments import training_matrix
+
+    monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", "true")
+    monkeypatch.setenv("MLFLOW_DISABLE_TELEMETRY", "true")
+    entry = runpy.run_path(str(ROOT / "scripts" / "run_training_matrix.py"))["main"]
+    config, root = _tiny_matrix_config(inputs, tiny_model_dir, tmp_path)
     cfg = tmp_path / "run.yaml"
     cfg.write_text(yaml.safe_dump(config), encoding="utf-8")
     argv = ["--config", str(cfg), "--through-seed", "42"]
@@ -108,6 +114,57 @@ def test_matrix_tiny_models_track_evaluate_skip_and_report(inputs, tiny_model_di
     monkeypatch.setattr(training_matrix, "Verifier", unexpected)
     assert entry(argv) == scores
     assert len(client.search_runs([exp_id])) == 6
+
+
+def test_smoke_pauses_restores_and_finishes_in_separate_state(inputs, tiny_model_dir, tmp_path, monkeypatch, capsys):
+    mlflow = pytest.importorskip("mlflow")
+    from verifact.experiments import kaggle_storage
+
+    monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", "true")
+    monkeypatch.setenv("MLFLOW_DISABLE_TELEMETRY", "true")
+    config, root = _tiny_matrix_config(inputs, tiny_model_dir, tmp_path)
+    matrix = config["matrix"]
+    matrix["profiles"]["smoke"] = 5
+    matrix["smoke"] = {"seed": 42, "stage1_steps": 4, "continuation_steps": 2,
+                       "checkpoint_step": 2, "evaluation_limit": 1}
+    matrix["kaggle_backup_dataset"] = "owner/verifact"
+    cfg = tmp_path / "run.yaml"
+    cfg.write_text(yaml.safe_dump(config), encoding="utf-8")
+    backup = tmp_path / "fake-kaggle"
+    state = root.with_name("matrix-smoke")
+
+    def publish(path, scratch, dataset):
+        assert path == state and dataset == "owner/verifact-smoke"
+        shutil.copytree(path, backup, dirs_exist_ok=True)
+
+    monkeypatch.setattr(kaggle_storage, "publish_storage", publish)
+    entry = runpy.run_path(str(ROOT / "scripts" / "run_training_matrix.py"))["main"]
+    argv = ["--config", str(cfg), "--profile", "smoke"]
+    assert entry(argv) == {}
+    checkpoint = backup / "active" / "checkpoint-2"
+    assert (checkpoint / "complete.json").is_file()
+    assert not (backup / "smoke" / "seed-42" / "stage1" / "trained.json").exists()
+    assert "Smoke checkpoint 2 saved. Rerun to resume." in capsys.readouterr().out
+
+    shutil.rmtree(state)
+    result = entry([*argv, "--set", f"matrix.restore_from={backup.as_posix()}"])
+    assert list(result) == [42]
+    assert set(result[42]) == {"stage1", "hindi", "control"}
+    assert "Resuming from checkpoint-2" in capsys.readouterr().out
+    assert not (state / "active").exists()
+    assert not root.exists()
+    audit = json.loads((state / "smoke" / "split_audit.json").read_text(encoding="utf-8"))
+    assert audit["files"]["fever_dev"]["rows"] == 1
+    client = mlflow.MlflowClient(tracking_uri=(state / "mlruns").as_uri())
+    exp_id = client.get_experiment_by_name("offline-matrix").experiment_id
+    runs = client.search_runs([exp_id])
+    assert len(runs) == 7
+    assert sum(run.data.tags.get("matrix.attempt") == "paused" for run in runs) == 1
+    for stage, steps in (("stage1", 4), ("hindi", 2), ("control", 2)):
+        record = state / "smoke" / "seed-42" / stage / "trained.json"
+        run_id = json.loads(record.read_text(encoding="utf-8"))["run_id"]
+        args = Path(client.download_artifacts(run_id, "training/arguments.json"))
+        assert json.loads(args.read_text(encoding="utf-8"))["max_steps"] == steps
 
 
 def test_matrix_order_partial_report_and_paired_stats(tiny_model_dir, tmp_path, monkeypatch):

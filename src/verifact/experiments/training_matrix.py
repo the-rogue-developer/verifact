@@ -15,7 +15,7 @@ from ..io import read_jsonl
 from ..labels import NEI, REFUTES, SUPPORTS
 from ..models.classifier import Verifier
 from ..models.train_classifier import train
-from .checkpoints import CheckpointStore, check_disk, directory_bytes, job_identity
+from .checkpoints import CheckpointPause, CheckpointStore, check_disk, directory_bytes, job_identity
 from .manifest import fingerprint_path, write_metadata
 from .tracking import MODEL_RUN_RECORD, _commit_for_model, _git, tracking_run
 
@@ -54,7 +54,7 @@ def _remove_state(root: Path, identity: str) -> None:
 
 
 def train_job(cfg: dict, job: Path, identity: str, root: Path, scratch: Path, matrix: dict,
-              publish: Callable[[], None] | None) -> dict:
+              publish: Callable[[], None] | None) -> dict | None:
     receipt = job / "trained.json"
     model = job / "best"
     existing = _receipt(receipt, identity)
@@ -75,22 +75,33 @@ def train_job(cfg: dict, job: Path, identity: str, root: Path, scratch: Path, ma
     with TemporaryDirectory(dir=scratch) as work:
         local = Path(work)
         config = {**cfg, "output_dir": work, "matrix_job": {"identity": identity, "publish_to": str(job)}}
+        pause = None
         with tracking_run("matrix-train", config) as run:
             run.client.set_tag(run.run_id, "matrix.job", identity)
-            results = train(config, run=run, checkpoints=checkpoint)
-            if model.exists():
-                # A prior attempt died before publishing a completed run.
-                shutil.rmtree(model)
-            staging = job / ".incoming-model"
-            if staging.exists():
-                shutil.rmtree(staging)
-            src = local / "best"
-            shutil.copytree(src, staging)
-            if _model_sha(src) != _model_sha(staging):
-                raise IOError("Copied final model failed SHA-256 verification")
-            staging.replace(model)
-            model_record = run.model_output(model)
-            write_metadata(job / "training_metrics.json", results)
+            try:
+                results = train(config, run=run, checkpoints=checkpoint)
+            except CheckpointPause as exc:
+                pause = str(exc)
+                run.client.set_tag(run.run_id, "matrix.attempt", "paused")
+            else:
+                if model.exists():
+                    # A prior attempt died before publishing a completed run.
+                    shutil.rmtree(model)
+                staging = job / ".incoming-model"
+                if staging.exists():
+                    shutil.rmtree(staging)
+                src = local / "best"
+                shutil.copytree(src, staging)
+                if _model_sha(src) != _model_sha(staging):
+                    raise IOError("Copied final model failed SHA-256 verification")
+                staging.replace(model)
+                model_record = run.model_output(model)
+                write_metadata(job / "training_metrics.json", results)
+        if pause is not None:
+            if publish:
+                publish()
+            print(pause, flush=True)
+            return None
         run.link_model(model, model_record)
         record = {"identity": identity, **model_record}
         write_metadata(receipt, record)
@@ -142,7 +153,7 @@ def evaluate_job(job: Path, record: dict, files: dict, cfg: dict) -> dict:
 
 
 def render_report(seeds: dict[int, dict], profile: str, audit: dict) -> str:
-    rows = [f"## Full training matrix ({profile})", "",
+    rows = [f"## Training matrix ({profile})", "",
             f"Completed seeds: {', '.join(map(str, seeds)) or 'none'}.",
             f"Stage 1 rows: {audit['files']['stage1']['rows']:,}. "
             f"Held-out overlaps excluded from the raw FEVER pool: {audit['excluded']:,}.",
@@ -220,6 +231,15 @@ def run_matrix(config: dict, continuation: dict, control: dict, audit: dict, pro
             base = config if stage == "stage1" else continuation if stage == "hindi" else control
             settings = {key: copy.deepcopy(base[key]) for key in ("task", "model", "train")}
             settings["train"]["seed"] = seed
+            if profile == "smoke":
+                smoke = matrix["smoke"]
+                settings["train"].update(
+                    max_steps=smoke["stage1_steps"] if stage == "stage1" else smoke["continuation_steps"],
+                    checkpoint_steps=smoke["checkpoint_step"],
+                    skip_final_resume_checkpoint=True,
+                )
+                if stage == "stage1":
+                    settings["train"]["pause_after_checkpoint"] = smoke["checkpoint_step"]
             settings["tracking"] = tracking
             dev = "fever_dev" if stage == "stage1" else "hindi_dev"
             settings["data"] = {"train": files[stage]["path"], "dev": files[dev]["path"]}
@@ -232,7 +252,10 @@ def run_matrix(config: dict, continuation: dict, control: dict, audit: dict, pro
                                      "train": files[stage]["sha256"], "dev": files[dev]["sha256"],
                                      "inputs": audit["input_sha256"]})
             print(f"{profile} / seed {seed} / {stage}", flush=True)
-            record_by_stage[stage] = train_job(settings, job, identity, root, scratch, matrix, publish)
+            record = train_job(settings, job, identity, root, scratch, matrix, publish)
+            if record is None:
+                return completed
+            record_by_stage[stage] = record
 
         scores = {}
         eval_cfg = {"tracking": tracking, "evaluation": {"batch_size": matrix["evaluation_batch_size"]},

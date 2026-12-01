@@ -27,6 +27,7 @@ import torch
 from torch import nn
 
 from ..eval.metrics import classification_metrics
+from ..experiments.checkpoints import CheckpointPause
 from ..io import read_jsonl
 from ..labels import NLI_LABELS, STYLE_LABELS
 
@@ -152,7 +153,9 @@ def train(cfg: dict, *, run: ExperimentRun | None = None,
     # Warmup as an absolute step count: works on transformers 4.x and 5.x
     # (5.x removed the warmup_ratio argument).
     steps_per_epoch = math.ceil(len(train_ds) / (tcfg.get("batch_size", 16) * tcfg.get("grad_accum", 1)))
-    warmup_steps = int(steps_per_epoch * tcfg.get("epochs", 3) * tcfg.get("warmup_ratio", 0.06))
+    max_steps = tcfg.get("max_steps", -1)
+    total_steps = max_steps if max_steps > 0 else steps_per_epoch * tcfg.get("epochs", 3)
+    warmup_steps = int(total_steps * tcfg.get("warmup_ratio", 0.06))
     checkpoint_dir = out_dir / "checkpoints"
     checkpoint_options = {}
     callbacks = []
@@ -168,9 +171,14 @@ def train(cfg: dict, *, run: ExperimentRun | None = None,
 
         class PublishCheckpoint(TrainerCallback):
             def on_save(self, args, state, control, **kwargs):
-                checkpoints.save(checkpoint_dir / f"checkpoint-{state.global_step}")
+                if state.global_step == state.max_steps and tcfg.get("skip_final_resume_checkpoint"):
+                    return control
                 if run is not None:
                     run.client.log_metric(run.run_id, "checkpoint/step", state.global_step, step=state.global_step)
+                pause = state.global_step == tcfg.get("pause_after_checkpoint")
+                checkpoints.save(checkpoint_dir / f"checkpoint-{state.global_step}", publish=not pause)
+                if pause:
+                    raise CheckpointPause(f"Smoke checkpoint {state.global_step} saved. Rerun to resume.")
                 return control
 
         callbacks.append(PublishCheckpoint())
@@ -182,6 +190,7 @@ def train(cfg: dict, *, run: ExperimentRun | None = None,
         per_device_eval_batch_size=tcfg.get("eval_batch_size", 64),
         gradient_accumulation_steps=tcfg.get("grad_accum", 1),
         num_train_epochs=tcfg.get("epochs", 3),
+        max_steps=max_steps,
         weight_decay=tcfg.get("weight_decay", 0.01),
         warmup_steps=warmup_steps,
         eval_strategy="epoch",

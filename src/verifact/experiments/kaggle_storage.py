@@ -8,14 +8,16 @@ import tarfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .checkpoints import GIB, directory_bytes
+from .checkpoints import GIB, check_storage_profile, directory_bytes
 from .manifest import write_metadata
 
 ARCHIVE = "training-state.tar"
 
 
-def restore_storage(root: Path, source: Path) -> None:
+def restore_storage(root: Path, source: Path, *, profile: str | None = None) -> None:
     if root.exists() and any(root.iterdir()):
+        if profile is not None:
+            check_storage_profile(root, profile)
         print(f"Using existing matrix state in {root}; restore skipped")
         return
     if not source.is_dir():
@@ -32,6 +34,8 @@ def restore_storage(root: Path, source: Path) -> None:
                 handle.extractall(candidate, filter="data")
         else:
             shutil.copytree(source, candidate)
+        if profile is not None:
+            check_storage_profile(candidate, profile)
         if root.exists():
             root.rmdir()
         candidate.replace(root)

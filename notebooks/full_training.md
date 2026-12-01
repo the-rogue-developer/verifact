@@ -1,5 +1,30 @@
 # Run the FEVER training matrix
 
+## Start with the smoke profile
+
+In Kaggle cell K1 or Colab cell C1, set `PROFILE = "smoke"` and keep
+`THROUGH_SEED = 42`. Run the platform cells and Shared cells 1–4 in order.
+The smoke profile samples up to 5,000 eligible FEVER training rows, runs
+Stage 1 for 300 optimizer steps and each continuation for 100 steps, and
+uses at most 500 examples per evaluation split. Smaller splits keep all
+their examples. Budget under 20 minutes on a ready T4 if setup and storage
+transfers are fast.
+
+The first pass pauses after saving `checkpoint-150`. Wait for
+`Smoke checkpoint 150 saved. Rerun to resume.` before stopping the notebook.
+For Kaggle rolling backups, this message appears after the upload command
+succeeds. End the session to test an actual restore. Restart with the same
+commit and settings, set `CREATE_BACKUP = False` on Kaggle, and rerun the
+cells. The log should say `Resuming from checkpoint-150`. When Stage 1 and
+both continuations finish, run Shared cell 5 to see the smoke report.
+
+Smoke uses the same backup and restore code as the full profile. It adds
+`-smoke` to the state and scratch directory names and to the Kaggle
+dataset slug. Leave the base names in K1 or C1 unchanged. This keeps its
+checkpoint, MLflow store, and report separate from real results. After the
+smoke run, switch `PROFILE` back to `"full"` and create its separate Kaggle
+backup if needed.
+
 The matrix runs seed 42, then 13, then 2026. For each seed it trains Stage 1,
 Hindi, and English control before evaluating all three. Start one runtime per
 state directory. The full profile uses two epochs on every eligible FEVER
@@ -37,12 +62,12 @@ copy-path action in Kaggle to find its mount point.
 from pathlib import Path
 
 REPO = Path("/kaggle/working/verifact")
-STATE = Path("/kaggle/working/verifact-full-training")
-SCRATCH = Path("/kaggle/temp/verifact-full-training")
-SCRATCH.parent.mkdir(parents=True, exist_ok=True)
+BASE_STATE = Path("/kaggle/working/verifact-full-training")
+BASE_SCRATCH = Path("/kaggle/temp/verifact-full-training")
+BASE_SCRATCH.parent.mkdir(parents=True, exist_ok=True)
 INPUT_CACHE = Path("/kaggle/temp/verifact-prepared")
 HINDI = Path("/kaggle/input/YOUR-HINDI-DATASET")
-STATE_DATASET = "YOUR_KAGGLE_USERNAME/verifact-rolling-state"
+BASE_STATE_DATASET = "YOUR_KAGGLE_USERNAME/verifact-rolling-state"
 CREATE_BACKUP = True  # True once for a new dedicated dataset, then False
 NOTEBOOK_OUTPUT = None  # Or exact directory of an attached prior matrix output
 BUDGET_GIB = None
@@ -67,7 +92,7 @@ Use Kaggle notebook secrets for the legacy API credentials. The dedicated
 state dataset is private. It is a rolling backup, so the uploader removes
 older versions and retains the latest and previous completed checkpoint
 inside the current backup. Use a dataset created solely for this run.
-To use saved notebook outputs instead, set `STATE_DATASET = None` and supply
+To use saved notebook outputs instead, set `BASE_STATE_DATASET = None` and supply
 `NOTEBOOK_OUTPUT` when restoring. That mode can recover only the checkpoint
 present in an output you successfully saved. [Kaggle dataset CLI](https://github.com/Kaggle/kaggle-cli/blob/main/docs/datasets.md#kaggle-datasets-version)
 
@@ -86,11 +111,11 @@ from pathlib import Path
 drive.mount("/content/drive")
 DRIVE = Path("/content/drive/MyDrive/verifact")
 REPO = Path("/content/verifact")
-STATE = DRIVE / "full-training"
-SCRATCH = Path("/content/verifact-training-scratch")
+BASE_STATE = DRIVE / "full-training"
+BASE_SCRATCH = Path("/content/verifact-training-scratch")
 INPUT_CACHE = DRIVE / "prepared-full-training"
 HINDI = DRIVE / "hindi"
-STATE_DATASET = None
+BASE_STATE_DATASET = None
 CREATE_BACKUP = False
 NOTEBOOK_OUTPUT = None
 BUDGET_GIB = None  # If needed, cap this matrix directory to what your Drive quota can hold
@@ -141,14 +166,16 @@ print(torch.cuda.get_device_name(0))
 
 ```python
 sys.path.insert(0, str(REPO / "src"))
+from verifact.experiments.checkpoints import matrix_locations
 from verifact.experiments.kaggle_storage import restore_storage
 
+STATE, SCRATCH, STATE_DATASET = matrix_locations(BASE_STATE, BASE_SCRATCH, BASE_STATE_DATASET, PROFILE)
 if NOTEBOOK_OUTPUT is not None:
-    restore_storage(STATE, Path(NOTEBOOK_OUTPUT))
+    restore_storage(STATE, Path(NOTEBOOK_OUTPUT), profile=PROFILE)
 elif STATE_DATASET and not CREATE_BACKUP and not (STATE.exists() and any(STATE.iterdir())):
     with TemporaryDirectory(dir="/kaggle/temp") as download:
         run("kaggle", "datasets", "download", "-d", STATE_DATASET, "-p", download, "--unzip")
-        restore_storage(STATE, Path(download))
+        restore_storage(STATE, Path(download), profile=PROFILE)
 elif STATE_DATASET and CREATE_BACKUP:
     with TemporaryDirectory(dir="/kaggle/temp") as upload:
         seed_dir = Path(upload)
@@ -193,7 +220,7 @@ XFACT = xfact_repo / "data" / "x-fact"
 
 ```python
 overrides = [
-    f"matrix.root={STATE}", f"matrix.scratch={SCRATCH}",
+    f"matrix.root={BASE_STATE}", f"matrix.scratch={BASE_SCRATCH}",
     f"matrix.inputs.fever_train={FEVER / 'train.jsonl'}",
     f"matrix.inputs.fever_dev={FEVER / 'dev.jsonl'}",
     f"matrix.inputs.hindi_train={HINDI / 'train.jsonl'}",
@@ -204,8 +231,8 @@ overrides = [
 ]
 if BUDGET_GIB is not None:
     overrides.append(f"matrix.storage_budget_gib={BUDGET_GIB}")
-if STATE_DATASET:
-    overrides.append(f"matrix.kaggle_backup_dataset={STATE_DATASET}")
+if BASE_STATE_DATASET:
+    overrides.append(f"matrix.kaggle_backup_dataset={BASE_STATE_DATASET}")
 cmd = [sys.executable, "scripts/run_training_matrix.py", "--profile", PROFILE, "--through-seed", THROUGH_SEED]
 run(*cmd, "--preflight", "--set", *overrides)
 run(*cmd, "--set", *overrides)

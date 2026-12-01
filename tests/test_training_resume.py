@@ -72,5 +72,9 @@ def test_kaggle_archive_round_trip_without_network(tmp_path, monkeypatch):
     kaggle_storage.publish_storage(src, tmp_path, "owner/dedicated-state")
     root = tmp_path / "restored"
     root.mkdir()
-    kaggle_storage.restore_storage(root, backup)
+    kaggle_storage.restore_storage(root, backup, profile="full")
     assert (root / "full" / "summary.json").read_bytes() == b"{}"
+    wrong = tmp_path / "smoke"
+    with pytest.raises(ValueError, match="separate directories"):
+        kaggle_storage.restore_storage(wrong, backup, profile="smoke")
+    assert not wrong.exists()

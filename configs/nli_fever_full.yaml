@@ -1,7 +1,9 @@
 task: {type: pair}
 model:
   name: microsoft/mdeberta-v3-base
-  revision: null
+  # Hub commit of microsoft/mdeberta-v3-base. Required: transformers 5 no longer fills
+  # config._commit_hash, so the matrix can't resolve an unpinned revision for its provenance record.
+  revision: a0484667b22365f84929a935b5e50a51f71f159d
   max_length: 256
 train:
   epochs: 2

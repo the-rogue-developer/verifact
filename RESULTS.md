@@ -37,6 +37,15 @@ run ID from `provenance.json`. Keep the resolved `config.json`, commit, data
 hashes, and metrics with the run record. The repository can store the small
 metadata files referenced by the results log.
 
+## Retrieval relevance floor (Task 1.5)
+
+Offline tests cover abstention with no NLI call, the score boundary, and the
+unchanged null-floor verdict path. The tuned threshold and eight-claim demo
+comparison need the full corpus, manual KB relevance labels, and the original
+Hindi checkpoint. Those inputs were unavailable in the development checkout.
+The default stays `null`. See the README for the label, tuning, and comparison
+commands and the generated reports.
+
 ## Analysis
 
 ### In-domain: the transformer verifier works

@@ -108,7 +108,7 @@ Demo: 6 of 7 single-claim tests correct (logged in `notebooks/colab_experiments.
 1. **Lexical overlap bias:** on real fact-checks the model predicts SUPPORTS about 93% of the time, because the evidence snippets repeat the claim.
 2. **Indirect denials:** "the RBI has not announced any such plan" reads as NEI, not REFUTES. FEVER only teaches direct contradiction.
 3. **Numeric reasoning:** "water boils at 50 °C" is not refuted by "100 °C".
-4. **No relevance floor:** retrieval always returns its top-3 passages, even unrelated ones.
+4. **Relevance floor disabled by default:** retrieval can still return unrelated passages until a threshold is validated and configured.
 5. **Tiny, static knowledge base**, so newer claims get no evidence.
 6. Hindi training data is machine-translated; results come from one seed; there is no control run for stage 2; the claim extraction rules and aggregation thresholds were set by hand.
 
@@ -144,9 +144,9 @@ Work through the phases in order. Each task has **acceptance criteria**. A task 
 - ✅ The share of SUPPORTS predictions on X-Fact moves toward the gold rate (about 41.5%) without FEVER dev dropping more than 1 point.
 
 **1.5 Retrieval relevance floor**
-- Add `min_rerank_score` to `pipeline.yaml`. If no passage clears it, return UNVERIFIED with the reason "no relevant evidence found" and skip the verifier.
-- Tune the threshold on a labelled dev set of relevant and irrelevant (claim, passage) pairs.
-- ✅ Unit test: an unrelated claim returns UNVERIFIED with that reason; the demo examples still pass.
+- [x] Add the optional cross-encoder score floor, explicit abstention reason, and offline tests that check the verifier is skipped.
+- [x] Add FEVER-style and KB tuning workflows and an eight-claim before/after comparison.
+- [ ] Label the full-KB export, record the tuned results, and verify that no correct demo verdict regresses before enabling a floor by default.
 
 **1.6 Calibration and threshold tuning**
 - Fit temperature scaling on the dev set; tune the 0.6 thresholds and the 0.7 rank decay with a small grid search on a held-out set.

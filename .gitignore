@@ -9,6 +9,7 @@ venv/
 data/raw/
 data/processed/
 data/corpus/
+data/relevance/
 artifacts/
 # results/*.json is committed on purpose: small metric files referenced from RESULTS.md
 wandb/

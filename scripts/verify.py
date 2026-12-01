@@ -27,6 +27,8 @@ def main():
         print(v.note)
     for c in v.claims:
         print(f"\n  claim: {c.claim}\n  -> {c.label} ({c.confidence:.2f})")
+        if c.reason and c.reason != v.note:
+            print(f"     {c.reason}")
         if c.best_evidence:
             print(f"     evidence: {c.best_evidence['text'][:200]}")
             if c.best_evidence.get("url"):

@@ -1,0 +1,66 @@
+# The seven archived notebook examples, followed by the reported relevance miss.
+demo_claims:
+  - {id: demo-rbi-hi, language: hi, claim: "500 रुपये के नोट अब वैध मुद्रा नहीं हैं।", expected_verdict: "FALSE"}
+  - {id: demo-rbi-en, language: en, claim: "Rs 500 notes are no longer legal tender in India.", expected_verdict: "FALSE"}
+  - {id: demo-ranchi-en, language: en, claim: "Ranchi is the capital of Bihar.", expected_verdict: "FALSE"}
+  - {id: demo-ranchi-hi, language: hi, claim: "रांची झारखंड की राजधानी है।", expected_verdict: "TRUE"}
+  - {id: demo-chandrayaan, language: en, claim: "Chandrayaan-3 failed to land on the Moon.", expected_verdict: "FALSE"}
+  - {id: demo-taj, language: hi-Latn, claim: "Taj Mahal Mumbai mein hai.", expected_verdict: "FALSE"}
+  - {id: demo-water, language: en, claim: "Water boils at 50 degrees Celsius at sea level.", expected_verdict: "FALSE"}
+  - {id: demo-trump, language: en, claim: "Donald Trump is the prime minister of India."}
+
+# Additional authored queries for manual annotation. These claims have no verdict labels.
+extra_claims:
+  en:
+    - The Election Commission of India was established in 1950.
+    - India celebrates National Voters' Day on January 25.
+    - The Aadhaar number issued by UIDAI is 16 digits long.
+    - The Reserve Bank of India was founded in 1935.
+    - The Reserve Bank announced that all 500-rupee notes would be withdrawn.
+    - Old 1000-rupee notes were withdrawn in November 2016.
+    - The 2000-rupee note contains a GPS tracking chip.
+    - Ranchi was the capital of Jharkhand when the state was formed.
+    - The Taj Mahal was commissioned by Shah Jahan.
+    - The Taj Mahal is located in Mumbai.
+    - Chandrayaan-3 landed near the lunar south pole in August 2023.
+    - Mangalyaan entered Mars orbit on India's first attempt.
+    - The first Indian satellite was called Aryabhata.
+    - India became free of polio in 2014.
+    - The 5G network can transmit COVID-19.
+    - Drinking cow urine cures COVID-19.
+    - Water boils at 100 degrees Celsius at sea level.
+    - The Indian Parliament has three elected chambers.
+  hi:
+    - आधार संख्या में कुल बारह अंक होते हैं।
+    - भारतीय रिज़र्व बैंक की स्थापना 1935 में हुई थी।
+    - दो हज़ार रुपये के नोट में जीपीएस चिप लगी होती है।
+    - सभी दस रुपये के सिक्के अब अमान्य हैं।
+    - वर्ष 2016 में पुराने 500 और 1000 रुपये के नोट बंद किए गए थे।
+    - भारत में राष्ट्रीय मतदाता दिवस 25 जनवरी को मनाया जाता है।
+    - भारत का चुनाव आयोग वर्ष 1950 में स्थापित हुआ था।
+    - आयुष्मान भारत योजना में पात्र परिवारों के लिए पाँच लाख रुपये तक का स्वास्थ्य कवर मिलता है।
+    - पीएम किसान योजना में पात्र किसानों को प्रति वर्ष छह हज़ार रुपये मिलते हैं।
+    - मंगलयान सितंबर 2014 में मंगल की कक्षा में पहुँचा था।
+    - चंद्रयान तीन ने अगस्त 2023 में चंद्रमा पर सफल लैंडिंग की थी।
+    - रांची बिहार की राजधानी है।
+    - आगरा शहर उत्तर प्रदेश में स्थित है।
+    - पोलियो का संक्रमण भारत में हर साल हज़ारों लोगों को होता है।
+    - कोरोना वायरस का संक्रमण पाँच जी टावरों से फैलता है।
+    - समुद्र तल पर पानी सौ डिग्री सेल्सियस पर उबलता है।
+  hi-Latn:
+    - Aadhaar card mein baarah digit ka number hota hai.
+    - RBI ki sthapna 1935 mein hui thi.
+    - Bhai ye 2000 ke note mein GPS chip hai.
+    - Dus rupaye ka sikka ab bhi valid hai.
+    - November 2016 mein purane 500 aur 1000 ke note band hue the.
+    - National Voters Day har saal 25 January ko manaya jata hai.
+    - Election Commission ki sthapna 1950 mein hui thi.
+    - Ayushman Bharat scheme mein paanch lakh rupaye tak ka cover milta hai.
+    - PM Kisan mein eligible farmers ko saal mein 6000 rupaye milte hain.
+    - Mangalyaan pehli koshish mein Mars ki orbit mein pahunch gaya tha.
+    - Chandrayaan 3 August 2023 mein Moon par land hua tha.
+    - Ranchi Jharkhand ki rajdhani hai.
+    - Taj Mahal Agra mein Yamuna nadi ke paas hai.
+    - 5G towers se corona virus nahi failta hai.
+    - VVPAT mein vote dalne ke baad paper slip dikhti hai.
+    - Samundar ke level par paani 50 degree Celsius par ubalta hai.

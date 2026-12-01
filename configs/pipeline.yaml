@@ -9,7 +9,9 @@ retrieval:
   query_prefix: "query: "                # E5 models need these prefixes; set "" for LaBSE
   passage_prefix: "passage: "
   use_reranker: true
+  min_rerank_score: null                # raw cross-encoder score; null disables filtering
   reranker_model: cross-encoder/mmarco-mMiniLMv2-L12-H384-v1   # multilingual cross-encoder
+  reranker_revision: null                # pin to the tuning report's revision when enabling a floor
   candidates: 50
   bm25_weight: 1.0
   dense_weight: 1.0

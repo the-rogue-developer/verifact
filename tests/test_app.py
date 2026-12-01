@@ -2,6 +2,7 @@
 tiny random verifier). Checks the example picker and a full "Check" click."""
 
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 import yaml
@@ -49,3 +50,23 @@ def test_check_button_shows_a_verdict(app_config):
     shown = [e.value for kind in ("error", "success", "warning", "info") for e in getattr(at, kind)]
     assert any(v in s for s in shown for v in ("FALSE", "TRUE", "PARTLY VERIFIED", "UNVERIFIED"))
     assert len(at.expander) >= 1                               # one box per extracted claim
+
+
+def test_relevance_floor_shows_reason_instead_of_key_evidence(monkeypatch):
+    from verifact.pipeline import build
+    from verifact.pipeline.pipeline import PipelineSettings, VeriFactPipeline
+
+    search = Mock()
+    search.search.return_value = [{"id": "wrong", "text": "Unrelated evidence", "rerank_score": -2.0}]
+    verifier = Mock()
+    pipe = VeriFactPipeline(search, verifier, settings=PipelineSettings(min_rerank_score=-1.0))
+    monkeypatch.setattr(build, "build_pipeline", lambda _: pipe)
+
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    at.text_area[0].set_value("Donald Trump is the prime minister of India.").run()
+    at.button[0].click().run()
+    assert not at.exception
+    assert any("UNVERIFIED" in element.value for element in at.info)
+    assert any(element.value == "no relevant evidence found" for element in at.markdown)
+    assert all("Key evidence" not in element.value for element in at.markdown)
+    verifier.predict.assert_not_called()

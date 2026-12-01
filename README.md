@@ -37,7 +37,7 @@ scripts/         prepare_data, fetch_factchecks, translate_pairs, train, train_t
 configs/         YAML configs for every model + the pipeline
 app/             Streamlit demo
 notebooks/       Colab quickstart (GPU training)
-tests/           27 offline tests, including a real (tiny-model) training run
+tests/           offline tests, including a real (tiny-model) training run
 data/sample/     small sample corpus and NLI data for smoke tests
 ```
 
@@ -45,7 +45,7 @@ data/sample/     small sample corpus and NLI data for smoke tests
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q          # 27 tests, runs offline on CPU in seconds
+python -m pytest -q          # runs offline on CPU
 ```
 
 Training needs a GPU: use `notebooks/colab_quickstart.ipynb` on Google Colab or
@@ -107,6 +107,53 @@ streamlit run app/streamlit_app.py
 
 Quick check without training anything: `--set verifier.model_dir=...` points the
 pipeline at any trained model, and `retrieval.corpus=data/sample/...` at a corpus.
+
+## Local experiment tracking
+
+Install the optional MLflow dependency once. Run all commands from the repo
+root. The file store needs no account or tracking server.
+
+```bash
+python -m pip install -r requirements-tracking.txt
+```
+
+Enable the file backend for the current shell. In PowerShell, run
+`$env:MLFLOW_ALLOW_FILE_STORE = "true"`. In Bash, run
+`export MLFLOW_ALLOW_FILE_STORE=true`.
+
+```bash
+python scripts/train.py --config configs/nli_fever.yaml --set tracking.enabled=true
+python scripts/evaluate.py --model artifacts/nli_fever/best --data data/processed/fever/dev.jsonl --set tracking.enabled=true
+python scripts/train_tfidf.py --mode pair --train data/processed/fever/train.jsonl --out artifacts/tfidf_pair.joblib --set tracking.enabled=true
+mlflow ui --backend-store-uri ./mlruns
+```
+
+Open the local UI at `http://127.0.0.1:5000`. Set `tracking.enabled: true` in
+`configs/experiments.yaml` to enable it by default, or override
+`tracking.directory` and `tracking.experiment` there. Evaluation and TF-IDF
+settings also accept YAML via `--config`. Explicit CLI flags take precedence.
+
+Runs record the resolved configuration, Git commit and dirty state, package
+versions, dataset file and effective-row hashes, accuracy, macro-F1, per-class
+F1, and labeled confusion matrices. Transformer training records its loss
+curve. TF-IDF records the fitted training log loss, since the solver exposes
+no step history. Evaluation links to the tracked training run when the model
+still matches its provenance record. Keep the `verifact_run.json` file with a
+copied checkpoint, or the adjacent `*.verifact_run.json` with a copied TF-IDF
+model. Keep the run’s metadata alongside published results.
+
+```bash
+python scripts/hash_data.py
+python scripts/hash_data.py --verify
+python scripts/hash_data.py --set manifest.root=artifacts manifest.output=artifacts/MANIFEST.json
+```
+
+The default manifest is `data/MANIFEST.json`. It contains relative file paths,
+sizes, and SHA-256 digests. It excludes itself, nested Git metadata, and
+`.env` files. Hashes cover the bytes on disk, including line endings.
+Regenerate it after intentional data changes. When building new
+training data, run the overlap check against evaluation splits and exclude
+X-Fact Hindi from training.
 
 ## Experiments for the report
 

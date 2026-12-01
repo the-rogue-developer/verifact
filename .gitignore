@@ -12,6 +12,7 @@ data/corpus/
 artifacts/
 # results/*.json is committed on purpose: small metric files referenced from RESULTS.md
 wandb/
+mlruns/
 *.joblib
 *.faiss
 *.pkl

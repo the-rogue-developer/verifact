@@ -24,6 +24,19 @@ picks SUPPORTS vs REFUTES (for test sets with no NEI labels, like X-Fact).
 | 2026-11-25 | mDeBERTa-v3 verifier, two-way | FEVER train, 20k, 1 epoch | X-Fact test (13 languages) | 2773 | 0.421 | 0.341 | Predicted SUPPORTS for 2586/2773 (93%); see Analysis |
 | 2026-11-25 | mDeBERTa-v3 verifier, two-way | FEVER train, 20k, 1 epoch | X-Fact OOD | 1436 | 0.256 | 0.226 | Hindi bias check: REFUTES recall 0.027 on X-Fact Hindi |
 
+## Run provenance
+
+The dated rows above predate local experiment tracking. The notebook logs and
+the tracked TF-IDF results JSON provide partial records. Exact data SHA-256
+hashes and checkpoint lineage were not recorded for these rows. Recover the
+original inputs and verify their provenance before adding run IDs to the
+historical rows.
+
+For a new tracked result, record the MLflow evaluation run ID and the training
+run ID from `provenance.json`. Keep the resolved `config.json`, commit, data
+hashes, and metrics with the run record. The repository can store the small
+metadata files referenced by the results log.
+
 ## Analysis
 
 ### In-domain: the transformer verifier works

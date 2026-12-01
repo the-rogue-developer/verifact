@@ -121,9 +121,10 @@ Work through the phases in order. Each task has **acceptance criteria**. A task 
 ### Phase 1: Short term (fix the known weaknesses, make the results trustworthy)
 
 **1.1 Experiment tracking and reproducibility**
-- Add MLflow (local file store) or Weights & Biases logging to `train.py` and `evaluate.py`: config, git commit, dataset hash, metrics, confusion matrix.
-- Add DVC (or a manifest with SHA-256 hashes) for `data/` and `artifacts/`.
-- ✅ Every run in `RESULTS.md` can be traced to a config, a commit and a data version.
+- [x] Local MLflow tracking for transformer and TF-IDF training and evaluation, with config, Git commit, data fingerprints, metrics, and confusion matrices. Transformer runs also log step-by-step training loss.
+- [x] SHA-256 manifests for `data/` and `artifacts/` via `scripts/hash_data.py`.
+- [x] New tracked runs have a config, commit, and data version.
+- [ ] Historical `RESULTS.md` rows still need exact original inputs and checkpoint versions to meet the retrospective acceptance criterion. See the provenance note in `RESULTS.md`.
 
 **1.2 Full-scale, multi-seed training**
 - Train stage 1 on all of FEVER train (about 228K) for 2–3 epochs; run seeds {13, 42, 2026}.

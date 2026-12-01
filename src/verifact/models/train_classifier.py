@@ -20,6 +20,7 @@ import logging
 import math
 from collections import Counter
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
@@ -28,6 +29,9 @@ from torch import nn
 from ..eval.metrics import classification_metrics
 from ..io import read_jsonl
 from ..labels import NLI_LABELS, STYLE_LABELS
+
+if TYPE_CHECKING:
+    from ..experiments.tracking import ExperimentRun
 
 log = logging.getLogger(__name__)
 
@@ -56,7 +60,7 @@ def compute_class_weights(rows: list[dict], labels: list[str]) -> torch.Tensor:
     return torch.tensor(w / w.mean(), dtype=torch.float)
 
 
-def train(cfg: dict) -> dict:
+def train(cfg: dict, *, run: ExperimentRun | None = None) -> dict:
     """Train and evaluate. Returns the dev (and, if given, test) metrics."""
     from datasets import Dataset
     from transformers import (AutoModelForSequenceClassification, AutoTokenizer,
@@ -70,6 +74,10 @@ def train(cfg: dict) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     set_seed(tcfg.get("seed", 42))
 
+    if run is not None:
+        for split in ("train", "dev", "test"):
+            if data.get(split):
+                run.dataset(split, data[split])
     train_rows = _filter_labels(read_jsonl(data["train"]), labels)
     dev_rows = _filter_labels(read_jsonl(data["dev"]), labels)
     if data.get("max_train"):
@@ -77,9 +85,15 @@ def train(cfg: dict) -> dict:
     log.info("train=%d dev=%d labels=%s", len(train_rows), len(dev_rows), dict(Counter(r["label"] for r in train_rows)))
 
     model_name = cfg["model"]["name"]
-    tokenizer = AutoTokenizer.from_pretrained(model_name)
+    revision = cfg["model"].get("revision")
+    if run is not None:
+        run.dataset("train", data["train"], train_rows)
+        run.dataset("dev", data["dev"], dev_rows)
+        revision = run.model_input(model_name, revision)
+    model_options = {"revision": revision} if revision else {}
+    tokenizer = AutoTokenizer.from_pretrained(model_name, **model_options)
     model = AutoModelForSequenceClassification.from_pretrained(
-        model_name, num_labels=len(labels), label2id=label2id,
+        model_name, num_labels=len(labels), label2id=label2id, **model_options,
         id2label={i: lab for lab, i in label2id.items()},
         ignore_mismatched_sizes=True,  # lets you start from an already fine-tuned NLI head
     )
@@ -154,10 +168,14 @@ def train(cfg: dict) -> dict:
         greater_is_better=True,
         fp16=use_cuda and tcfg.get("fp16", True),
         logging_steps=tcfg.get("logging_steps", 50),
+        logging_first_step=run is not None,
         report_to=tcfg.get("report_to", "none"),  # set "wandb" to use Weights & Biases
         seed=tcfg.get("seed", 42),
         dataloader_num_workers=tcfg.get("num_workers", 2 if use_cuda else 0),
     )
+    if run is not None:
+        run.artifact("training/arguments.json", args.to_dict())
+
     trainer = WeightedTrainer(
         model=model, args=args, train_dataset=train_ds, eval_dataset=dev_ds,
         processing_class=tokenizer, data_collator=DataCollatorWithPadding(tokenizer),
@@ -176,6 +194,12 @@ def train(cfg: dict) -> dict:
     if data.get("test"):
         test_rows = _filter_labels(read_jsonl(data["test"]), labels)
         results["test"] = _evaluate_rows(trainer, test_rows, to_dataset, labels)
+        if run is not None:
+            run.dataset("test", data["test"], test_rows)
+    if run is not None:
+        run.training_loss(trainer.state.log_history)
+        for split, metrics in results.items():
+            run.metrics(split, metrics)
     (out_dir / "results.json").write_text(json.dumps(results, indent=2))
     log.info("dev macro-F1=%.4f", results["dev"]["macro_f1"])
     return results

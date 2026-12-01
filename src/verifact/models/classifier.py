@@ -28,7 +28,8 @@ def load_task_meta(model_dir: str | Path) -> dict:
 
 
 class _Base:
-    def __init__(self, model_dir: str | Path, device: str | None = None, batch_size: int = 32):
+    def __init__(self, model_dir: str | Path, device: str | None = None, batch_size: int = 32,
+                 *, revision: str | None = None):
         from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
         meta = load_task_meta(model_dir)
@@ -36,11 +37,12 @@ class _Base:
         # which from_pretrained would no longer recognise as a Hub id.
         model_dir = str(model_dir)
         self.device = _device(device)
-        self.tokenizer = AutoTokenizer.from_pretrained(model_dir)
+        model_options = {"revision": revision} if revision else {}
+        self.tokenizer = AutoTokenizer.from_pretrained(model_dir, **model_options)
         # .float(): transformers 5.x keeps the checkpoint's dtype, so a model saved
         # or published in fp16 would otherwise run in fp16, which is slow or
         # unsupported for some ops on CPU and gives different scores than training.
-        self.model = AutoModelForSequenceClassification.from_pretrained(model_dir).float().to(self.device).eval()
+        self.model = AutoModelForSequenceClassification.from_pretrained(model_dir, **model_options).float().to(self.device).eval()
         id2label = self.model.config.id2label
         self.labels = meta.get("labels") or [id2label[i] for i in range(len(id2label))]
         self.max_length = meta.get("max_length", 256)
@@ -74,8 +76,9 @@ class Verifier(_Base):
     pipeline and evaluate.py always see our label names.
     """
 
-    def __init__(self, model_dir: str | Path, device: str | None = None, batch_size: int = 32):
-        super().__init__(model_dir, device, batch_size)
+    def __init__(self, model_dir: str | Path, device: str | None = None, batch_size: int = 32,
+                 *, revision: str | None = None):
+        super().__init__(model_dir, device, batch_size, revision=revision)
         try:
             labels = [normalise_label(lab) for lab in self.labels]
         except ValueError as e:

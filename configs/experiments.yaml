@@ -1,0 +1,15 @@
+tracking:
+  enabled: false
+  directory: mlruns
+  experiment: verifact
+
+evaluation:
+  batch_size: 64
+  two_way: false
+
+tfidf:
+  C: 4.0
+
+manifest:
+  root: data
+  output: data/MANIFEST.json

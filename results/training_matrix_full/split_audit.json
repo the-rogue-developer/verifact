@@ -1,0 +1,62 @@
+{
+  "files": {
+    "stage1": {
+      "path": "/kaggle/temp/verifact-full-training/full/inputs/stage1.jsonl",
+      "rows": 226967,
+      "sha256": "866da3b93ac22a4efd9ace6d760ea34059397712a2e19dea51c529fbb793c9ac"
+    },
+    "hindi": {
+      "path": "/kaggle/temp/verifact-full-training/full/inputs/hindi.jsonl",
+      "rows": 5401,
+      "sha256": "2e7f93b3f08d451800b99abf64286725789b9d8b25bb646f30fdf18b86181d78"
+    },
+    "control": {
+      "path": "/kaggle/temp/verifact-full-training/full/inputs/control.jsonl",
+      "rows": 5401,
+      "sha256": "6dc22423cf8f233ceaf82dfd853e91df0a313337d234a146a50a09201493331c"
+    },
+    "fever_dev": {
+      "path": "/kaggle/temp/verifact-full-training/full/inputs/fever_dev.jsonl",
+      "rows": 10000,
+      "sha256": "a3a02f3a84f9c3742dfd6e6c2adc1459aff53f5d42168db28781e0981d15adab"
+    },
+    "hindi_dev": {
+      "path": "/kaggle/temp/verifact-full-training/full/inputs/hindi_dev.jsonl",
+      "rows": 197,
+      "sha256": "4b56a5c7a78f6613f873b20c250a526aa63089f641f0cc6d583e518c1b1ff418"
+    },
+    "hindi_test": {
+      "path": "/kaggle/temp/verifact-full-training/full/inputs/hindi_test.jsonl",
+      "rows": 399,
+      "sha256": "aea1e67e4d15fc4bbbae58d26b34ed5724062bd09c0e8b2afe96085e1647cb22"
+    },
+    "xfact_test": {
+      "path": "/kaggle/temp/verifact-full-training/full/inputs/xfact_test.jsonl",
+      "rows": 2773,
+      "sha256": "9686e543e5fb42a90d9e8fb7aaafdd939a562fd291ecc2275bda271bf652292e"
+    },
+    "xfact_ood": {
+      "path": "/kaggle/temp/verifact-full-training/full/inputs/xfact_ood.jsonl",
+      "rows": 1436,
+      "sha256": "fa692c6f465e53592df33a5b29cb4ce3d632ef512fc6f29df6d1982c6b88446d"
+    },
+    "xfact_hindi": {
+      "path": "/kaggle/temp/verifact-full-training/full/inputs/xfact_hindi.jsonl",
+      "rows": 149,
+      "sha256": "dc8441af13c36f2d670ddd751899861a822bbff9b208df704891971f026992cf"
+    }
+  },
+  "input_sha256": {
+    "fever_train": "b6a075f007a86c760b0ec097aea0dd85e1be8990565db445072ab22303a99bbc",
+    "fever_dev": "a3a02f3a84f9c3742dfd6e6c2adc1459aff53f5d42168db28781e0981d15adab",
+    "hindi_train": "2e7f93b3f08d451800b99abf64286725789b9d8b25bb646f30fdf18b86181d78",
+    "hindi_dev": "4b56a5c7a78f6613f873b20c250a526aa63089f641f0cc6d583e518c1b1ff418",
+    "hindi_test": "aea1e67e4d15fc4bbbae58d26b34ed5724062bd09c0e8b2afe96085e1647cb22",
+    "xfact_test": "b126a4f7e16ec72f554a79e1fffaef8d71ba03ec9e07072ff7484a502cf37cbb",
+    "xfact_ood": "6524dceae75cc37e26304c281a0df09e359718b66d0f628d9c11bca2582b0d1e"
+  },
+  "eligible": 226967,
+  "excluded": 1310,
+  "translated_train": 3401,
+  "raw_fever_rows_matching_hindi_test_originals": 933
+}

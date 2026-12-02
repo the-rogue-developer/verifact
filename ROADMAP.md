@@ -129,7 +129,7 @@ Work through the phases in order. Each task has **acceptance criteria**. A task 
 **1.2 Full-scale, multi-seed training**
 - [x] Implement the resumable two-epoch full-eligible FEVER matrix for seeds 42, 13 and 2026, with matched Hindi and English-control arms and offline checks.
 - [x] Add the supported [Kaggle and Colab cells](notebooks/full_training.md), evaluation matrix, and partial results reports.
-- [ ] Run all three T4 seeds and add the full results to `RESULTS.md`, including paired control differences.
+- [x] Run all three T4 seeds and add the full results to `RESULTS.md`, including paired control differences (2026-12-02).
 
 **1.3 Real fact-check training data**
 - Extend `scripts/fetch_factchecks.py` to pull Google Fact Check Tools API results for English and Hindi, with publisher, rating and URL. Map the ratings to S/R with an explicit, configurable mapping table.

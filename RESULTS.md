@@ -39,18 +39,64 @@ metadata files referenced by the results log.
 
 ## Full-scale multi-seed training (Task 1.2)
 
-The earlier Stage 1 runs did not exclude the English originals of the Hindi
-dev/test claims. As a result, the old zero-shot Hindi macro-F1 of **0.767**
-may have been slightly inflated. The exact overlap with the historical
-20K training subset has not been verified. The new matrix removes matching
-originals before Stage 1 and audits every training split, so the new Hindi
-and matched English-control runs are the clean comparison.
+**Completed 2026-12-02, seeds 42, 13 and 2026.** Kaggle, one T4
+(`CUDA_VISIBLE_DEVICES=0`), commit `62285f7`. Base model
+`microsoft/mdeberta-v3-base` at `a0484667b22365f84929a935b5e50a51f71f159d`.
+FEVER at `a6b8d891d393e97a4efac791afffb2d7de5e57c6`, X-Fact at
+`c58b1ea78753977528485469428ff356a4b837e4`. Hindi splits: train 5,401 rows
+(3,401 machine-translated plus 2,000 English rehearsal rows), dev 197, translated test 399.
 
-The offline matrix and resume tests use a tiny model. Production metrics
-require the T4 runs and the translated Hindi splits. After each seed the
-runner writes a partial `RESULTS.md` under the selected matrix profile.
-When all three finish, that report supplies the mean ± sample standard
-deviation and the paired Hindi-minus-control differences for this log.
+Setup:
+- **Stage 1:** all eligible FEVER train rows (226,967) for 2 epochs.
+- **Two continuations from the same Stage 1 checkpoint**, each 2 epochs on 5,401 rows:
+  - **Hindi:** the Hindi train split.
+  - **English control:** the English originals of the 3,401 translated rows, plus the same 2,000 rehearsal rows.
+  - Because the two arms share their size, labels and schedule, the paired difference isolates the effect of the Hindi text.
+- **Preflight:** removed 1,310 FEVER rows whose claims match a held-out claim.
+  - 933 of them are the English originals of Hindi test claims.
+- **Run time:**
+  - Seed 42: 4.3 h.
+  - Seeds 13 and 2026: 6.7 h together.
+- Full report and audit: `results/training_matrix_full/`.
+
+Values are mean ± sample standard deviation over the 3 seeds. Δ is Hindi
+minus English control, computed per seed, then averaged.
+
+| Evaluation (macro-F1 unless noted) | n | Stage 1 | Hindi | English control | Paired Δ (Hindi − control) |
+|---|---:|---:|---:|---:|---:|
+| FEVER dev, 3-way | 10000 | 0.903 ± 0.001 | 0.898 ± 0.001 | 0.899 ± 0.002 | −0.002 ± 0.002 |
+| Hindi translated test, 3-way | 399 | 0.772 ± 0.017 | **0.826 ± 0.004** | 0.768 ± 0.015 | **+0.058 ± 0.012** |
+| Hindi translated test, 3-way, accuracy | 399 | 0.774 ± 0.018 | 0.829 ± 0.004 | 0.771 ± 0.014 | +0.058 ± 0.011 |
+| X-Fact test, 3-way | 2773 | 0.289 ± 0.003 | 0.326 ± 0.013 | 0.295 ± 0.003 | +0.031 ± 0.013 |
+| X-Fact test, 2-way | 2773 | 0.325 ± 0.014 | 0.358 ± 0.002 | 0.323 ± 0.009 | +0.035 ± 0.009 |
+| X-Fact OOD, 3-way | 1436 | 0.202 ± 0.006 | 0.232 ± 0.004 | 0.205 ± 0.008 | +0.027 ± 0.010 |
+| X-Fact OOD, 2-way | 1436 | 0.214 ± 0.011 | 0.245 ± 0.004 | 0.216 ± 0.009 | +0.029 ± 0.012 |
+| X-Fact Hindi, REFUTES recall, 2-way (bias check) | 149 | 0.011 ± 0.004 | 0.027 ± 0.007 | 0.009 ± 0.004 | +0.018 ± 0.004 |
+
+Paired Hindi − control difference on the Hindi test (macro-F1), by seed:
+42: +0.067, 13: +0.064, 2026: +0.044.
+
+**Findings**
+1. **Hindi training helps Hindi, and the control rules out "just more training".**
+   - The English control does not raise the Hindi score over Stage 1 (0.768 vs 0.772).
+   - The Hindi arm adds +0.058 macro-F1 over the control, and the gain is positive for every seed.
+   - It costs nothing measurable on FEVER dev (−0.002 ± 0.002).
+   - The Hindi arm is also much more stable across seeds (std 0.004 vs 0.015–0.017).
+2. **Full-data Stage 1 is much stronger in English, but not in Hindi zero-shot.**
+   - FEVER dev macro-F1 rises from 0.837 (old 20K subset, 1 epoch) to 0.903.
+   - Zero-shot Hindi stays at 0.772 ± 0.017, about the old **0.767**, and seed 42 alone scored 0.753.
+   - The earlier Stage 1 runs did not exclude the English originals of the Hindi test claims; this run removed 933 of them from FEVER train.
+   - So the old 0.767 may have been inflated by that overlap: a much stronger Stage 1, trained without it, scores no better on Hindi.
+   - This is consistent with inflation but does not prove it. The overlap of the historical 20K subset was never measured, and the old run had a single seed.
+3. **X-Fact performance is essentially unchanged.**
+   - Stage 1 on X-Fact test, then (old run → new mean):
+     - 3-way: 0.287 → 0.289 macro-F1.
+     - 2-way: 0.341 → 0.325 macro-F1.
+     - OOD 2-way: 0.226 → 0.214 macro-F1.
+   - Ten times more FEVER data does not fix the cross-dataset failure described in the Analysis.
+   - The Hindi continuation adds about +0.03 over the control on every X-Fact split, but all of them stay far below the in-domain TF-IDF reference (0.748).
+   - REFUTES recall on the all-false X-Fact Hindi claims stays near zero (at most 5 of 149), so the "SUPPORTS by default" problem remains.
+   - Real fact-check data (Task 1.3) is still the next step for X-Fact.
 
 ## Retrieval relevance floor (Task 1.5)
 

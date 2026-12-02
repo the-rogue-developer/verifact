@@ -1,0 +1,334 @@
+{
+  "profile": "full",
+  "seeds": {
+    "42": {
+      "stage1": {
+        "fever_dev/3-way": {
+          "accuracy": 0.9034,
+          "macro_f1": 0.9042601814393736
+        },
+        "hindi_test/3-way": {
+          "accuracy": 0.7543859649122807,
+          "macro_f1": 0.7527753314555344
+        },
+        "xfact_test/3-way": {
+          "accuracy": 0.33537684817886765,
+          "macro_f1": 0.2859742927935177
+        },
+        "xfact_test/2-way": {
+          "accuracy": 0.42408943382618103,
+          "macro_f1": 0.3285513735076181
+        },
+        "xfact_ood/3-way": {
+          "accuracy": 0.2193593314763231,
+          "macro_f1": 0.19965197473759116
+        },
+        "xfact_ood/2-way": {
+          "accuracy": 0.24651810584958217,
+          "macro_f1": 0.21260918303018508
+        },
+        "xfact_hindi/2-way": {
+          "refutes_recall": 0.013422818791946308
+        }
+      },
+      "hindi": {
+        "fever_dev/3-way": {
+          "accuracy": 0.8983,
+          "macro_f1": 0.8990989688454576
+        },
+        "hindi_test/3-way": {
+          "accuracy": 0.8295739348370927,
+          "macro_f1": 0.8285793137745081
+        },
+        "xfact_test/3-way": {
+          "accuracy": 0.3836999639379733,
+          "macro_f1": 0.33486215538847114
+        },
+        "xfact_test/2-way": {
+          "accuracy": 0.42805625676163,
+          "macro_f1": 0.36021221625458966
+        },
+        "xfact_ood/3-way": {
+          "accuracy": 0.2520891364902507,
+          "macro_f1": 0.23569938904911247
+        },
+        "xfact_ood/2-way": {
+          "accuracy": 0.270891364902507,
+          "macro_f1": 0.24791368094062563
+        },
+        "xfact_hindi/2-way": {
+          "refutes_recall": 0.03355704697986577
+        }
+      },
+      "control": {
+        "fever_dev/3-way": {
+          "accuracy": 0.8989,
+          "macro_f1": 0.8998344948469402
+        },
+        "hindi_test/3-way": {
+          "accuracy": 0.7644110275689223,
+          "macro_f1": 0.7617348682198655
+        },
+        "xfact_test/3-way": {
+          "accuracy": 0.35232600072124054,
+          "macro_f1": 0.2975856347648846
+        },
+        "xfact_test/2-way": {
+          "accuracy": 0.423728813559322,
+          "macro_f1": 0.3291922551048707
+        },
+        "xfact_ood/3-way": {
+          "accuracy": 0.22841225626740946,
+          "macro_f1": 0.20820729500893703
+        },
+        "xfact_ood/2-way": {
+          "accuracy": 0.25069637883008355,
+          "macro_f1": 0.21837768712768713
+        },
+        "xfact_hindi/2-way": {
+          "refutes_recall": 0.013422818791946308
+        }
+      }
+    },
+    "13": {
+      "stage1": {
+        "fever_dev/3-way": {
+          "accuracy": 0.9023,
+          "macro_f1": 0.9032417546497996
+        },
+        "hindi_test/3-way": {
+          "accuracy": 0.7819548872180451,
+          "macro_f1": 0.777354388088094
+        },
+        "xfact_test/3-way": {
+          "accuracy": 0.3699963937973314,
+          "macro_f1": 0.29079323936121165
+        },
+        "xfact_test/2-way": {
+          "accuracy": 0.41723764875586006,
+          "macro_f1": 0.3095808892498949
+        },
+        "xfact_ood/3-way": {
+          "accuracy": 0.22701949860724233,
+          "macro_f1": 0.19743130227001193
+        },
+        "xfact_ood/2-way": {
+          "accuracy": 0.24094707520891365,
+          "macro_f1": 0.20333965813497074
+        },
+        "xfact_hindi/2-way": {
+          "refutes_recall": 0.006711409395973154
+        }
+      },
+      "hindi": {
+        "fever_dev/3-way": {
+          "accuracy": 0.8959,
+          "macro_f1": 0.8969000969144506
+        },
+        "hindi_test/3-way": {
+          "accuracy": 0.8245614035087719,
+          "macro_f1": 0.8215001374515937
+        },
+        "xfact_test/3-way": {
+          "accuracy": 0.3988460151460512,
+          "macro_f1": 0.3312390368820103
+        },
+        "xfact_test/2-way": {
+          "accuracy": 0.433465560764515,
+          "macro_f1": 0.3574099999513232
+        },
+        "xfact_ood/3-way": {
+          "accuracy": 0.2527855153203343,
+          "macro_f1": 0.23209006891766137
+        },
+        "xfact_ood/2-way": {
+          "accuracy": 0.2694986072423398,
+          "macro_f1": 0.24609689167688895
+        },
+        "xfact_hindi/2-way": {
+          "refutes_recall": 0.020134228187919462
+        }
+      },
+      "control": {
+        "fever_dev/3-way": {
+          "accuracy": 0.8995,
+          "macro_f1": 0.9004151370389946
+        },
+        "hindi_test/3-way": {
+          "accuracy": 0.7619047619047619,
+          "macro_f1": 0.7577508402711656
+        },
+        "xfact_test/3-way": {
+          "accuracy": 0.3519653804543815,
+          "macro_f1": 0.291653435478109
+        },
+        "xfact_test/2-way": {
+          "accuracy": 0.4179588892895781,
+          "macro_f1": 0.31182475942584487
+        },
+        "xfact_ood/3-way": {
+          "accuracy": 0.217966573816156,
+          "macro_f1": 0.19632585262103242
+        },
+        "xfact_ood/2-way": {
+          "accuracy": 0.24094707520891365,
+          "macro_f1": 0.2053328459445189
+        },
+        "xfact_hindi/2-way": {
+          "refutes_recall": 0.006711409395973154
+        }
+      }
+    },
+    "2026": {
+      "stage1": {
+        "fever_dev/3-way": {
+          "accuracy": 0.9015,
+          "macro_f1": 0.9024376879484457
+        },
+        "hindi_test/3-way": {
+          "accuracy": 0.7869674185463659,
+          "macro_f1": 0.7846729539527738
+        },
+        "xfact_test/3-way": {
+          "accuracy": 0.36098088712585646,
+          "macro_f1": 0.29104833415672393
+        },
+        "xfact_test/2-way": {
+          "accuracy": 0.41976199062387304,
+          "macro_f1": 0.3361738170730455
+        },
+        "xfact_ood/3-way": {
+          "accuracy": 0.23259052924791088,
+          "macro_f1": 0.20875501732477958
+        },
+        "xfact_ood/2-way": {
+          "accuracy": 0.2541782729805014,
+          "macro_f1": 0.2244824482448245
+        },
+        "xfact_hindi/2-way": {
+          "refutes_recall": 0.013422818791946308
+        }
+      },
+      "hindi": {
+        "fever_dev/3-way": {
+          "accuracy": 0.896,
+          "macro_f1": 0.8968986505252557
+        },
+        "hindi_test/3-way": {
+          "accuracy": 0.8320802005012531,
+          "macro_f1": 0.829042976783079
+        },
+        "xfact_test/3-way": {
+          "accuracy": 0.37793003966822936,
+          "macro_f1": 0.31166444360144724
+        },
+        "xfact_test/2-way": {
+          "accuracy": 0.429138117562207,
+          "macro_f1": 0.35573462012468604
+        },
+        "xfact_ood/3-way": {
+          "accuracy": 0.2479108635097493,
+          "macro_f1": 0.22770258178153285
+        },
+        "xfact_ood/2-way": {
+          "accuracy": 0.2639275766016713,
+          "macro_f1": 0.23996092277139872
+        },
+        "xfact_hindi/2-way": {
+          "refutes_recall": 0.026845637583892617
+        }
+      },
+      "control": {
+        "fever_dev/3-way": {
+          "accuracy": 0.8962,
+          "macro_f1": 0.8971093233568618
+        },
+        "hindi_test/3-way": {
+          "accuracy": 0.7869674185463659,
+          "macro_f1": 0.7848405012946058
+        },
+        "xfact_test/3-way": {
+          "accuracy": 0.3685539127298954,
+          "macro_f1": 0.2960378733188952
+        },
+        "xfact_test/2-way": {
+          "accuracy": 0.42192571222502706,
+          "macro_f1": 0.32688110494543643
+        },
+        "xfact_ood/3-way": {
+          "accuracy": 0.23607242339832868,
+          "macro_f1": 0.21136276575368704
+        },
+        "xfact_ood/2-way": {
+          "accuracy": 0.25348189415041783,
+          "macro_f1": 0.22264707367570571
+        },
+        "xfact_hindi/2-way": {
+          "refutes_recall": 0.006711409395973154
+        }
+      }
+    }
+  },
+  "audit": {
+    "files": {
+      "stage1": {
+        "path": "/kaggle/temp/verifact-full-training/full/inputs/stage1.jsonl",
+        "rows": 226967,
+        "sha256": "866da3b93ac22a4efd9ace6d760ea34059397712a2e19dea51c529fbb793c9ac"
+      },
+      "hindi": {
+        "path": "/kaggle/temp/verifact-full-training/full/inputs/hindi.jsonl",
+        "rows": 5401,
+        "sha256": "2e7f93b3f08d451800b99abf64286725789b9d8b25bb646f30fdf18b86181d78"
+      },
+      "control": {
+        "path": "/kaggle/temp/verifact-full-training/full/inputs/control.jsonl",
+        "rows": 5401,
+        "sha256": "6dc22423cf8f233ceaf82dfd853e91df0a313337d234a146a50a09201493331c"
+      },
+      "fever_dev": {
+        "path": "/kaggle/temp/verifact-full-training/full/inputs/fever_dev.jsonl",
+        "rows": 10000,
+        "sha256": "a3a02f3a84f9c3742dfd6e6c2adc1459aff53f5d42168db28781e0981d15adab"
+      },
+      "hindi_dev": {
+        "path": "/kaggle/temp/verifact-full-training/full/inputs/hindi_dev.jsonl",
+        "rows": 197,
+        "sha256": "4b56a5c7a78f6613f873b20c250a526aa63089f641f0cc6d583e518c1b1ff418"
+      },
+      "hindi_test": {
+        "path": "/kaggle/temp/verifact-full-training/full/inputs/hindi_test.jsonl",
+        "rows": 399,
+        "sha256": "aea1e67e4d15fc4bbbae58d26b34ed5724062bd09c0e8b2afe96085e1647cb22"
+      },
+      "xfact_test": {
+        "path": "/kaggle/temp/verifact-full-training/full/inputs/xfact_test.jsonl",
+        "rows": 2773,
+        "sha256": "9686e543e5fb42a90d9e8fb7aaafdd939a562fd291ecc2275bda271bf652292e"
+      },
+      "xfact_ood": {
+        "path": "/kaggle/temp/verifact-full-training/full/inputs/xfact_ood.jsonl",
+        "rows": 1436,
+        "sha256": "fa692c6f465e53592df33a5b29cb4ce3d632ef512fc6f29df6d1982c6b88446d"
+      },
+      "xfact_hindi": {
+        "path": "/kaggle/temp/verifact-full-training/full/inputs/xfact_hindi.jsonl",
+        "rows": 149,
+        "sha256": "dc8441af13c36f2d670ddd751899861a822bbff9b208df704891971f026992cf"
+      }
+    },
+    "input_sha256": {
+      "fever_train": "b6a075f007a86c760b0ec097aea0dd85e1be8990565db445072ab22303a99bbc",
+      "fever_dev": "a3a02f3a84f9c3742dfd6e6c2adc1459aff53f5d42168db28781e0981d15adab",
+      "hindi_train": "2e7f93b3f08d451800b99abf64286725789b9d8b25bb646f30fdf18b86181d78",
+      "hindi_dev": "4b56a5c7a78f6613f873b20c250a526aa63089f641f0cc6d583e518c1b1ff418",
+      "hindi_test": "aea1e67e4d15fc4bbbae58d26b34ed5724062bd09c0e8b2afe96085e1647cb22",
+      "xfact_test": "b126a4f7e16ec72f554a79e1fffaef8d71ba03ec9e07072ff7484a502cf37cbb",
+      "xfact_ood": "6524dceae75cc37e26304c281a0df09e359718b66d0f628d9c11bca2582b0d1e"
+    },
+    "eligible": 226967,
+    "excluded": 1310,
+    "translated_train": 3401,
+    "raw_fever_rows_matching_hindi_test_originals": 933
+  }
+}

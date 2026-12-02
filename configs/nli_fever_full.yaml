@@ -1,0 +1,56 @@
+task: {type: pair}
+model:
+  name: microsoft/mdeberta-v3-base
+  # Hub commit of microsoft/mdeberta-v3-base. Required: transformers 5 no longer fills
+  # config._commit_hash, so the matrix can't resolve an unpinned revision for its provenance record.
+  revision: a0484667b22365f84929a935b5e50a51f71f159d
+  max_length: 256
+train:
+  epochs: 2
+  learning_rate: 2.0e-5
+  batch_size: 16
+  grad_accum: 2
+  eval_batch_size: 32
+  warmup_ratio: 0.06
+  weight_decay: 0.01
+  fp16: true
+  class_weights: true
+  checkpoint_steps: 1000
+  final_fp16: true
+
+tracking:
+  enabled: true
+  experiment: verifact-full-training
+
+matrix:
+  root: artifacts/full-training
+  scratch: artifacts/full-training-scratch
+  restore_from: null
+  kaggle_backup_dataset: null    # pre-created dedicated private dataset; rotates old versions
+  seeds: [42, 13, 2026]
+  profiles:
+    full: null
+    fallback-100k: 100000
+    smoke: 5000
+  smoke:
+    seed: 42
+    stage1_steps: 300
+    continuation_steps: 100
+    checkpoint_step: 150
+    evaluation_limit: 500
+  sample_seed: 42
+  hindi_config: configs/nli_hindi_full.yaml
+  control_config: configs/nli_control.yaml
+  checkpoint_gib: 3.5
+  final_model_gib: 0.6
+  reserve_gib: 0.5
+  storage_budget_gib: null       # optional cap for Drive if its mount reports more than your quota
+  evaluation_batch_size: 32
+  inputs:
+    fever_train: data/processed/fever/train.jsonl
+    fever_dev: data/processed/fever/dev.jsonl
+    hindi_train: data/processed/hindi/train.jsonl
+    hindi_dev: data/processed/hindi/dev.jsonl
+    hindi_test: data/processed/hindi/translated_test.jsonl
+    xfact_test: data/raw/x-fact/data/x-fact/test.all.tsv
+    xfact_ood: data/raw/x-fact/data/x-fact/ood.tsv

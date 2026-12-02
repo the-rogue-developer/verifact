@@ -4,6 +4,15 @@ from __future__ import annotations
 
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix, f1_score
 
+from ..labels import REFUTES, SUPPORTS
+
+
+def decide(probs: list[dict], two_way: bool = False) -> list[str]:
+    """Choose the most probable label, optionally restricting it to SUPPORTS or REFUTES."""
+    if two_way:
+        return [SUPPORTS if p.get(SUPPORTS, 0.0) >= p.get(REFUTES, 0.0) else REFUTES for p in probs]
+    return [max(p, key=p.get) for p in probs]
+
 
 def classification_metrics(gold: list[str], pred: list[str], labels: list[str] | None = None) -> dict:
     """Accuracy, macro-F1 (over ``labels``), per-class report and confusion matrix.

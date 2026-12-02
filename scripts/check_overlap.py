@@ -21,15 +21,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from verifact.experiments.training_data import claim_key as norm, claim_keys  # noqa: E402
 from verifact.io import read_jsonl, write_jsonl  # noqa: E402
-
-
-def norm(text: str | None) -> str:
-    return " ".join(str(text or "").split()).casefold()
-
-
-def claim_keys(row: dict) -> set[str]:
-    return {k for k in (norm(row.get("claim")), norm(row.get("orig_claim"))) if k}
 
 
 def find_overlap(test: list[dict], train: list[dict]) -> dict:

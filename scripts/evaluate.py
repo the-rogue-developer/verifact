@@ -22,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from verifact.config import load_config  # noqa: E402
-from verifact.eval.metrics import classification_metrics  # noqa: E402
+from verifact.eval.metrics import classification_metrics, decide  # noqa: E402
 from verifact.experiments.tracking import EXPERIMENT_CONFIG, tracking_run  # noqa: E402
 from verifact.io import read_jsonl  # noqa: E402
 from verifact.labels import NEI, REFUTES, SUPPORTS  # noqa: E402
@@ -52,19 +52,6 @@ def predict_probs(model_path: str, rows: list[dict], batch_size: int,
         probs = model.predict([r.get("text") or r["claim"] for r in rows])
     # model.labels, not meta["labels"]: for Hub models it holds the normalised names.
     return probs, model.labels
-
-
-def decide(probs: list[dict], two_way: bool = False) -> list[str]:
-    """Pick the most probable label per row.
-
-    two_way: ignore NOT ENOUGH INFO and pick whichever of SUPPORTS / REFUTES is
-    more probable. For test sets with no NEI gold labels (e.g. X-Fact), where
-    the question is only "true or false?": a 3-way model that answers NEI is
-    otherwise always wrong, which mostly measures how often it hedges.
-    """
-    if two_way:
-        return [SUPPORTS if p.get(SUPPORTS, 0.0) >= p.get(REFUTES, 0.0) else REFUTES for p in probs]
-    return [max(p, key=p.get) for p in probs]
 
 
 def predict(model_path: str, rows: list[dict], batch_size: int,

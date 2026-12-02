@@ -17,6 +17,7 @@ from .manifest import fingerprint_path, fingerprint_rows, write_metadata
 REPO_ROOT = Path(__file__).resolve().parents[3]
 EXPERIMENT_CONFIG = REPO_ROOT / "configs" / "experiments.yaml"
 MODEL_RUN_RECORD = "verifact_run.json"
+_HUB_COMMIT = re.compile(r"[0-9a-f]{40}")
 _SECRET_KEY = re.compile(r"(?:^|[_-])(?:token|api[_-]?key|password|secret|credentials|authorization)$", re.I)
 _PACKAGES = ("torch", "transformers", "tokenizers", "datasets", "accelerate", "scikit-learn",
              "numpy", "mlflow", "mlflow-skinny")
@@ -49,13 +50,31 @@ def _environment() -> dict:
 
 
 def _commit_for_model(name: str, revision: str | None) -> str:
-    from transformers import AutoConfig
+    if revision and _HUB_COMMIT.fullmatch(revision):
+        return revision
 
-    config = AutoConfig.from_pretrained(name, revision=revision)
-    resolved = getattr(config, "_commit_hash", None) or revision
-    if not resolved or not re.fullmatch(r"[0-9a-f]{40}", resolved):
-        raise ValueError(f"Could not resolve a Hub commit for {name}; set an immutable model revision")
-    return resolved
+    try:
+        from transformers import AutoConfig
+
+        config = AutoConfig.from_pretrained(name, revision=revision)
+        resolved = getattr(config, "_commit_hash", None)
+    except Exception:
+        # A config that cannot be loaded may still have a resolvable Hub revision.
+        resolved = None
+    if isinstance(resolved, str) and _HUB_COMMIT.fullmatch(resolved):
+        return resolved
+
+    message = (f"Could not resolve a Hub commit for {name!r} (revision {revision or 'main'!r}) "
+               "from Transformers or the Hub API. Check Hub access or pin a 40-character commit SHA in the config.")
+    try:
+        from huggingface_hub import HfApi
+
+        resolved = HfApi().model_info(name, revision=revision).sha
+    except Exception as exc:
+        raise ValueError(message) from exc
+    if isinstance(resolved, str) and _HUB_COMMIT.fullmatch(resolved):
+        return resolved
+    raise ValueError(message)
 
 
 def _model_record_path(model: Path) -> Path:

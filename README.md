@@ -155,6 +155,13 @@ Regenerate it after intentional data changes. When building new
 training data, run the overlap check against evaluation splits and exclude
 X-Fact Hindi from training.
 
+## Full FEVER training matrix
+
+The full matrix runs Stage 1, Hindi, and a matched English control for seeds
+42, 13, and 2026. It audits held-out overlap, resumes from verified
+checkpoints, and updates a partial results table after each seed.
+See [the Kaggle and Colab cells](notebooks/full_training.md).
+
 ## Tune the retrieval relevance floor
 
 The floor is disabled by default. The commands below use the re-ranker and

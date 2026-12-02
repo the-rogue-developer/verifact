@@ -27,10 +27,12 @@ import torch
 from torch import nn
 
 from ..eval.metrics import classification_metrics
+from ..experiments.checkpoints import CheckpointPause
 from ..io import read_jsonl
 from ..labels import NLI_LABELS, STYLE_LABELS
 
 if TYPE_CHECKING:
+    from ..experiments.checkpoints import CheckpointStore
     from ..experiments.tracking import ExperimentRun
 
 log = logging.getLogger(__name__)
@@ -60,12 +62,13 @@ def compute_class_weights(rows: list[dict], labels: list[str]) -> torch.Tensor:
     return torch.tensor(w / w.mean(), dtype=torch.float)
 
 
-def train(cfg: dict, *, run: ExperimentRun | None = None) -> dict:
+def train(cfg: dict, *, run: ExperimentRun | None = None,
+          checkpoints: CheckpointStore | None = None) -> dict:
     """Train and evaluate. Returns the dev (and, if given, test) metrics."""
     from datasets import Dataset
     from transformers import (AutoModelForSequenceClassification, AutoTokenizer,
                               DataCollatorWithPadding, EarlyStoppingCallback, Trainer,
-                              TrainingArguments, set_seed)
+                              TrainerCallback, TrainingArguments, set_seed)
 
     task, data, tcfg = cfg["task"], cfg["data"], cfg["train"]
     labels = _label_list(cfg)
@@ -150,20 +153,51 @@ def train(cfg: dict, *, run: ExperimentRun | None = None) -> dict:
     # Warmup as an absolute step count: works on transformers 4.x and 5.x
     # (5.x removed the warmup_ratio argument).
     steps_per_epoch = math.ceil(len(train_ds) / (tcfg.get("batch_size", 16) * tcfg.get("grad_accum", 1)))
-    warmup_steps = int(steps_per_epoch * tcfg.get("epochs", 3) * tcfg.get("warmup_ratio", 0.06))
+    max_steps = tcfg.get("max_steps", -1)
+    total_steps = max_steps if max_steps > 0 else steps_per_epoch * tcfg.get("epochs", 3)
+    warmup_steps = int(total_steps * tcfg.get("warmup_ratio", 0.06))
+    checkpoint_dir = out_dir / "checkpoints"
+    checkpoint_options = {}
+    callbacks = []
+    resume = None
+    if checkpoints is None:
+        callbacks.append(EarlyStoppingCallback(early_stopping_patience=tcfg.get("patience", 2)))
+    else:
+        checkpoint_steps = tcfg["checkpoint_steps"]
+        if not isinstance(checkpoint_steps, int) or checkpoint_steps < 1:
+            raise ValueError("checkpoint_steps must be a positive integer")
+        checkpoint_options["save_steps"] = checkpoint_steps
+        resume = checkpoints.restore(checkpoint_dir)
+
+        class PublishCheckpoint(TrainerCallback):
+            def on_save(self, args, state, control, **kwargs):
+                if state.global_step == state.max_steps and tcfg.get("skip_final_resume_checkpoint"):
+                    return control
+                if run is not None:
+                    run.client.log_metric(run.run_id, "checkpoint/step", state.global_step, step=state.global_step)
+                pause = state.global_step == tcfg.get("pause_after_checkpoint")
+                checkpoints.save(checkpoint_dir / f"checkpoint-{state.global_step}", publish=not pause)
+                if pause:
+                    raise CheckpointPause(f"Smoke checkpoint {state.global_step} saved. Rerun to resume.")
+                return control
+
+        callbacks.append(PublishCheckpoint())
+
     args = TrainingArguments(
-        output_dir=str(out_dir / "checkpoints"),
+        output_dir=str(checkpoint_dir),
         learning_rate=float(tcfg.get("learning_rate", 2e-5)),
         per_device_train_batch_size=tcfg.get("batch_size", 16),
         per_device_eval_batch_size=tcfg.get("eval_batch_size", 64),
         gradient_accumulation_steps=tcfg.get("grad_accum", 1),
         num_train_epochs=tcfg.get("epochs", 3),
+        max_steps=max_steps,
         weight_decay=tcfg.get("weight_decay", 0.01),
         warmup_steps=warmup_steps,
         eval_strategy="epoch",
-        save_strategy="epoch",
+        save_strategy="steps" if checkpoints is not None else "epoch",
         save_total_limit=1,
-        load_best_model_at_end=True,
+        load_best_model_at_end=checkpoints is None,
+        **checkpoint_options,
         metric_for_best_model="macro_f1",
         greater_is_better=True,
         fp16=use_cuda and tcfg.get("fp16", True),
@@ -175,20 +209,20 @@ def train(cfg: dict, *, run: ExperimentRun | None = None) -> dict:
     )
     if run is not None:
         run.artifact("training/arguments.json", args.to_dict())
+        if checkpoints is not None:
+            run.record["resumed_checkpoint"] = resume.name if resume else None
+            run.artifact("provenance.json", run.record)
 
     trainer = WeightedTrainer(
         model=model, args=args, train_dataset=train_ds, eval_dataset=dev_ds,
         processing_class=tokenizer, data_collator=DataCollatorWithPadding(tokenizer),
         compute_metrics=compute_metrics,
-        callbacks=[EarlyStoppingCallback(early_stopping_patience=tcfg.get("patience", 2))],
+        callbacks=callbacks,
     )
-    trainer.train()
-
-    best_dir = out_dir / "best"
-    trainer.save_model(str(best_dir))
-    tokenizer.save_pretrained(str(best_dir))
-    (best_dir / "verifact_task.json").write_text(json.dumps({"type": task["type"], "labels": labels,
-                                                              "max_length": max_len}))
+    if resume is None:
+        trainer.train()
+    else:
+        trainer.train(resume_from_checkpoint=str(resume))
 
     results = {"dev": _evaluate_rows(trainer, dev_rows, to_dataset, labels)}
     if data.get("test"):
@@ -200,6 +234,13 @@ def train(cfg: dict, *, run: ExperimentRun | None = None) -> dict:
         run.training_loss(trainer.state.log_history)
         for split, metrics in results.items():
             run.metrics(split, metrics)
+    if tcfg.get("final_fp16"):
+        trainer.model.half()
+    best_dir = out_dir / "best"
+    trainer.save_model(str(best_dir))
+    tokenizer.save_pretrained(str(best_dir))
+    (best_dir / "verifact_task.json").write_text(json.dumps({"type": task["type"], "labels": labels,
+                                                              "max_length": max_len}))
     (out_dir / "results.json").write_text(json.dumps(results, indent=2))
     log.info("dev macro-F1=%.4f", results["dev"]["macro_f1"])
     return results

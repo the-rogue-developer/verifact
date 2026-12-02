@@ -49,11 +49,12 @@ def cmd_fever(a):
     from verifact.data.fever import inspect_hub_dataset, load_fever_from_hub
 
     if a.inspect:
-        inspect_hub_dataset(a.hf_name, a.train_split)
+        inspect_hub_dataset(a.hf_name, a.train_split, revision=a.hf_revision)
         return
     out = Path(a.out_dir)
     for split, fname, limit in ((a.train_split, "train", a.limit), (a.dev_split, "dev", a.dev_limit)):
-        rows = load_fever_from_hub(a.hf_name, split, a.claim_col, a.evidence_col, a.label_col, limit)
+        rows = load_fever_from_hub(a.hf_name, split, a.claim_col, a.evidence_col, a.label_col, limit,
+                                  revision=a.hf_revision)
         write_jsonl(rows, out / f"{fname}.jsonl")
         _summary(f"fever/{fname}", rows)
 
@@ -174,6 +175,7 @@ def main():
 
     f = sub.add_parser("fever")
     f.add_argument("--hf-name", default="copenlu/fever_gold_evidence")
+    f.add_argument("--hf-revision", help="immutable Hub dataset commit to prepare")
     f.add_argument("--train-split", default="train")
     f.add_argument("--dev-split", default="validation")
     f.add_argument("--claim-col", default="claim")

@@ -304,35 +304,40 @@ text. So its gain counts as real only if X-Fact test passes all three
 checks. A context row shows Stage 3 REFUTES recall minus the claim-only
 baseline's.
 
-## Kaggle after pilot approval
+## Stage 3 on Kaggle
 
-1. Attach the private inputs for the approved full collection, including
-   report.json and the four split JSONLs, the exact collection YAML and the
-   same FEVER, Hindi, and X-Fact files used in the overlap audit. Keep inputs
-   in private storage. Attach the best Hindi checkpoint from each Task 1.2
-   seed (42, 13, 2026). Preserve the config, tokenizer and provenance sidecar
-   with each model.
-2. Use the checkout and dependency cells from the
-   [Task 1.2 notebook guide](full_training.md). Point the Stage 3
-   collection_config at a YAML with paths accessible from Kaggle. Stage 3
-   rejects pilot inputs and changed data hashes.
-3. Preflight and run seed 42 with the same settings. Remove through-seed
-   to run all seeds in order. Use a dedicated private backup dataset and
-   restore_from on subsequent notebooks, following the Task 1.2 guide.
+Notebook: [`kaggle_factcheck_stage3.ipynb`](kaggle_factcheck_stage3.ipynb).
+It is pinned to `820954bb8cd90e22431337127afb320c8bc582aa`.
 
-```bash
-python scripts/run_factcheck_matrix.py --preflight --through-seed 42 --set \
-  matrix.collection_config=/kaggle/working/factcheck_paths.yaml \
-  matrix.collection_dir=/kaggle/input/FACTCHECK_DATA/full \
-  'matrix.checkpoint_template=/kaggle/input/TASK_12_MODELS/full/seed-{seed}/hindi/best' \
-  matrix.root=/kaggle/working/verifact-factcheck \
-  matrix.scratch=/kaggle/temp/verifact-factcheck
-```
+**Inputs (private datasets):**
+- `ritikeshkunwar/verifact-factcheck-stage3-inputs`: the four splits,
+  `report.json` and byte-identical copies of the ten overlap-audit reference
+  files (FEVER, Hindi, X-Fact). Stage 3 re-hashes all of them against
+  `report.json`.
+- `ritikeshkunwar/verifact-rolling-state`: the Task 1.2 state. Each seed
+  starts from `full/seed-{seed}/hindi/best`.
 
-Use the same command without preflight for the GPU run. The saved Stage 3
-report includes paired differences across seeds. The masked and shuffled
-variants hold the examples, gold labels, and decision mode fixed. Report
-coverage alongside score drops, especially for sparse Hinglish and for
-X-Fact Hindi, where only REFUTES recall is interpretable. Masking can also
-remove legitimate semantic cues, so inspect large drops together with the
-shuffle results and sample passages.
+**Backups:** the rolling state goes to the private
+`ritikeshkunwar/verifact-factcheck-stage3-state`, which was created empty.
+
+**Settings:** GPU T4 (the notebook hides the second GPU and asserts that one
+device is visible), Internet on, notebook secret `KAGGLE_API_TOKEN`.
+
+**Estimate for all three seeds in one session, T4 (about 1.5–2.5 h):**
+- **Training, 20–35 min:** six arms of 3,965 rows × 2 epochs (≈ 496 steps
+  each). Scaled from the Task 1.2 continuation pace, with a margin for the
+  longer fact-check passages.
+- **Evaluation, 35–55 min:** nine models (three per seed) × about 41,300
+  pairs. That is FEVER dev 10,000, plus Hindi test 399, plus three variants
+  of 10,302 two-way pairs. At the logged 112–185 pairs/s this is about
+  4–6 min per model.
+- **Backups, 15–40 min:** about 15 uploads of a 1–6 GB archive, one per
+  checkpoint (step 250), per finished arm and per finished seed. The upload
+  speed was not measured for Task 1.2, so time the first upload and adjust.
+- **Setup, about 10 min:** dependencies, preflight, and loading the inputs.
+
+The matrix writes its report to `STATE/stage3/RESULTS.md`. It contains:
+- the primary X-Fact metrics;
+- the "is the X-Fact gain real?" check;
+- the gains over the text-only baselines;
+- every metric with masked and shuffled variants and overlap buckets.

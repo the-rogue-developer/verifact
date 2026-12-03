@@ -11,7 +11,7 @@ train:
   weight_decay: 0.01
   fp16: true
   class_weights: false # the two arms have matched label counts
-  checkpoint_steps: 100
+  checkpoint_steps: 250 # one mid-arm checkpoint: each save uploads the multi-GB state backup, and an arm is ~496 steps
   final_fp16: true
 tracking:
   enabled: true

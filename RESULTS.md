@@ -98,6 +98,75 @@ Paired Hindi − control difference on the Hindi test (macro-F1), by seed:
    - REFUTES recall on the all-false X-Fact Hindi claims stays near zero (at most 5 of 149), so the "SUPPORTS by default" problem remains.
    - Real fact-check data (Task 1.3) is still the next step for X-Fact.
 
+## Real fact-check training data (Task 1.3)
+
+**Dataset built 2026-12-03.** Google Fact Check API reviews from Alt News,
+Factly, Vishvas News and NewsMeter (28,761 reviews), with passages from the
+fact-check articles.
+
+Each pair was screened with an independent NLI model,
+`MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7` at
+`b5113eb38ab63efdd7f280f8c144ea8b13f978ce`:
+- **REFUTES:** the passage contradicts the claim (contradiction ≥ 0.7).
+- **SUPPORTS:** derived corrections from the same article that the same
+  passage entails (entailment ≥ 0.9), plus true-rated reviews.
+
+How the splits were made:
+- **By date:** dev starts 2024-05-10 and test_time starts 2025-02-18.
+- **Held-out publisher:** NewsMeter.
+- **Train balancing:** 60/40 within (publisher, language, overlap decile)
+  cells, so SUPPORTS and REFUTES have the same claim–evidence overlap
+  distribution (mean 0.737 for both).
+- **Negation gap:** 9.96 points.
+
+| Split | Rows | REFUTES / SUPPORTS |
+|---|---:|---:|
+| train | 3,965 | 2,383 / 1,582 |
+| dev | 1,605 | 1,156 / 449 |
+| test_time | 3,175 | 2,315 / 860 |
+| NewsMeter holdout | 2,769 | 2,273 / 496 |
+
+Text-only baselines, trained on this train split, as macro-F1 (accuracy in
+brackets):
+
+| Baseline | test_time (majority 0.729) | NewsMeter (majority 0.821) | X-Fact test | X-Fact Hindi REFUTES recall |
+|---|---:|---:|---:|---:|
+| Claim-only TF-IDF | 0.778 (0.801) | 0.683 (0.762) | 0.441 | 0.745 |
+| Overlap-only LR | 0.551 (0.730) | 0.500 (0.804) | 0.413 | 0.060 |
+
+The claim-only baseline never sees evidence, yet it reaches 0.745 REFUTES
+recall on X-Fact Hindi. It gets there by predicting REFUTES for 80% of
+X-Fact test, where the gold rate is 58.5%. Stage 3 therefore reports the
+"is the X-Fact gain real?" check (see `notebooks/factcheck_training.md`).
+
+**SUPPORTS spot check (2026-12-04).** A human reviewer checked 60 random
+derived SUPPORTS from train (40 English, 20 Hindi; seed 2026) against their
+evidence.
+- **Result:** 53 of 60 grounded, **88.3%** (95% Wilson CI 77.8–94.2%), above
+  the 80% target.
+- **Stricter rules tested, neither adopted:**
+  - Entailment ≥ 0.95 would remove 15 grounded and 0 ungrounded rows.
+  - Requiring every name and number to appear in the evidence would remove 2
+    of the 7 ungrounded rows, but also 7 grounded rows and 275 train rows.
+- **Decision:** the data is kept unchanged.
+
+The 7 ungrounded rows, with the reviewer's notes:
+
+| Correction (derived SUPPORTS claim) | NLI entailment | Reviewer note |
+|---|---:|---|
+| When searched on YouTube with the keywords ‘Motorcycle falls in pothole’, many search results were obtained. | 0.997 | nothing mentioned about many results |
+| ऊँट के ऊपर हिंदी में कुछ लिखा देखा जा सकता है। | 0.996 | doesn’t mention that something is written in the haircut |
+| तस्वीर में मौजूद महिला इन्फ़ोसिस फाउंडेशन की चेयरपर्सन सुधा मूर्ति हैं, न कि पारले जी गर्ल। | 0.979 | doesn’t mention about the picture, just mentions about sudha murthi |
+| In the website, it is mentioned as a tour bus operated by City Sightseeing service operator in Bath city, England. | 0.971 | im not sure |
+| तस्वीर में दिख रहे व्यक्ति पुरी के शंकराचार्य हैं। | 0.982 | partially correct |
+| इस पोस्ट में इस्तेमाल की गई अखबार की कटिंग का शीर्षक और राहुल गांधी के नाम पर वायरल कटिंग का शीर्षक एक ही जैसा था। | 0.971 | (no note) |
+| The images shared in the post are related to the 2018 fire accident in the Andhra Pradesh Superfast Express train. | 0.959 | (no note) |
+
+Most failures are corrections that describe the fact-checker's own search,
+or the picture, rather than the facts the passage states. All 7 received
+high NLI entailment (0.96–1.00), which is why an entailment threshold
+cannot remove them.
+
 ## Retrieval relevance floor (Task 1.5)
 
 Offline tests cover abstention with no NLI call, the score boundary, and the

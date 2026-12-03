@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import bisect
 import json
 import random
 import statistics
@@ -15,6 +16,7 @@ from ..labels import REFUTES, SUPPORTS
 from ..models.classifier import Verifier
 from .checkpoints import job_identity
 from .factcheck_data import SPLITS, compare_article, label_counts, read_references
+from .factcheck_nli import claim_only_baseline, claim_overlap, overlap_only_baseline
 from .manifest import fingerprint_path, write_metadata
 from .tracking import MODEL_RUN_RECORD, _git, tracking_run
 from .training_data import check_overlap, claim_keys
@@ -26,6 +28,10 @@ EVALUATIONS = {
     "xfact_test": (True, True), "xfact_ood": (True, True), "xfact_hindi": (True, True),
     "test_time": (True, True), "test_publisher": (True, True),
 }
+TWO_WAY = tuple(name for name, (two_way, _) in EVALUATIONS.items() if two_way)
+# The headline numbers: X-Fact 2-way quality, and how many X-Fact Hindi
+# (all REFUTES) claims are caught, the "Hindi means false" failure Stage 3 targets.
+PRIMARY = (("xfact_test", "macro_f1"), ("xfact_hindi", "refutes_recall"))
 
 
 def _read(path: Path) -> dict:
@@ -38,7 +44,27 @@ def _snapshot(model: Path) -> str:
     return fingerprint_path(model, exclude=MODEL_RUN_RECORD)["sha256"]
 
 
-def prepare_inputs(collection: Path, inputs: dict, target: Path) -> dict:
+def text_diagnostics(train: list[dict], evaluation: dict, settings: dict) -> tuple[dict, dict]:
+    """Tag two-way rows with an overlap bucket and score the text-only baselines on them.
+
+    The buckets show whether the verifier still works when the evidence
+    shares few words with the claim (low) and when it repeats them (high).
+    The claim-only and overlap-only baselines are trained on the same
+    fact-check train split; the verifier's gain over them is the part that
+    needs the evidence and is not a lexical shortcut.
+    """
+    edges, names, stopwords = settings["edges"], settings["names"], settings["stopwords"]
+    if len(names) != len(edges) + 1 or edges != sorted(edges):
+        raise ValueError("Overlap buckets need sorted edges and one more name than edges")
+    tagged = {name: [{**row, "overlap_bucket": names[bisect.bisect_right(edges, claim_overlap(row, stopwords))]}
+                     for row in rows] if name in TWO_WAY else rows for name, rows in evaluation.items()}
+    tests = {name: tagged[name] for name in TWO_WAY}
+    baselines = {"claim_only": claim_only_baseline({"train": train, **tests}, settings["claim_only"], TWO_WAY),
+                 "overlap_only": overlap_only_baseline(train, tests, stopwords)}
+    return tagged, baselines
+
+
+def prepare_inputs(collection: Path, inputs: dict, target: Path, diagnostics: dict | None = None) -> dict:
     pilot = _read(collection / "report.json")
     if pilot.get("profile") != "full":
         raise ValueError("Stage 3 requires an approved full collection. Pilot data is for review.")
@@ -71,6 +97,9 @@ def prepare_inputs(collection: Path, inputs: dict, target: Path) -> dict:
         row["label"] != REFUTES for row in evaluation["xfact_hindi"]
     ):
         raise ValueError("Evaluation needs complete suites and the REFUTES-only X-Fact Hindi slice")
+    baselines = None
+    if diagnostics:
+        evaluation, baselines = text_diagnostics(splits["train"], evaluation, diagnostics)
 
     forbidden = {key for name, keys in ref.claims.items() if name != "fever_train" for key in keys}
     forbidden.update(key for rows in splits.values() for row in rows for key in claim_keys(row))
@@ -87,7 +116,8 @@ def prepare_inputs(collection: Path, inputs: dict, target: Path) -> dict:
         write_jsonl(rows, path)
         paths[name] = path
     return {"files": paths, "control_pool": control_pool, "train": splits["train"],
-            "held_out": {**evaluation, "factcheck_dev": splits["dev"]}, "reference_hashes": ref.hashes}
+            "held_out": {**evaluation, "factcheck_dev": splits["dev"]}, "reference_hashes": ref.hashes,
+            "text_only_baselines": baselines}
 
 
 def matched_control(data: dict, seed: int, path: Path) -> Path:
@@ -131,8 +161,9 @@ def evaluate(model: Path, target: Path, paths: dict, config: dict) -> dict:
         for name, (two_way, diagnostic) in EVALUATIONS.items():
             rows = read_jsonl(paths[name])
             run.dataset(name, str(paths[name]), rows)
+            buckets = [row["overlap_bucket"] for row in rows] if all("overlap_bucket" in row for row in rows) else None
             variants = score_evidence(verifier, rows, two_way=two_way,
-                                      diagnostic=matrix["diagnostic"] if diagnostic else None)
+                                      diagnostic=matrix["diagnostic"] if diagnostic else None, buckets=buckets)
             per_variant = {}
             for variant, metrics in variants.items():
                 key = f"{name}/{variant}"
@@ -149,6 +180,11 @@ def evaluate(model: Path, target: Path, paths: dict, config: dict) -> dict:
                         for metric in ("precision", "recall"):
                             scalars[f"{label}/{metric}"] = metrics["per_class"][label][metric]
                 scalars["changed_evidence_rows"] = metrics["changed_evidence_rows"]
+                for bucket, values in sorted(metrics.get("by_bucket", {}).items()):
+                    scalars[f"overlap_{bucket}/n"] = values["n"]
+                    scalars[f"overlap_{bucket}/accuracy"] = values["accuracy"]
+                    for label, recall in sorted(values["recall"].items()):
+                        scalars[f"overlap_{bucket}/{label}/recall"] = recall
                 for metric, value in scalars.items():
                     run.client.log_metric(run.run_id, f"{key}/{metric}", value)
                 per_variant[variant] = scalars
@@ -158,27 +194,54 @@ def evaluate(model: Path, target: Path, paths: dict, config: dict) -> dict:
     return scores
 
 
-def render_report(results: dict) -> str:
+def _describe(values):
+    mean = statistics.mean(values)
+    return f"{mean:.4f} ± {statistics.stdev(values):.4f}" if len(values) > 1 else f"{mean:.4f}"
+
+
+def render_report(results: dict, baselines: dict | None = None) -> str:
     completed = ", ".join(str(seed) for seed in results)
     lines = ["## Stage 3 matched continuations", "", f"Completed seeds: {completed}.", "",
-             "Values are mean ± sample standard deviation. Differences are paired by seed.", "",
-             "| Evaluation / variant / metric | Task 1.2 Hindi | Stage 3 | FEVER control | Δ vs Hindi | Δ vs control |",
-             "|---|---:|---:|---:|---:|---:|"]
+             "Values are mean ± sample standard deviation. Differences are paired by seed.", ""]
+    header = ["| Evaluation / variant / metric | Task 1.2 Hindi | Stage 3 | FEVER control | Δ vs Hindi | Δ vs control |",
+              "|---|---:|---:|---:|---:|---:|"]
 
-    def describe(values):
-        mean = statistics.mean(values)
-        return f"{mean:.4f} ± {statistics.stdev(values):.4f}" if len(values) > 1 else f"{mean:.4f}"
+    def row(name, variant, metric):
+        values = [[scores[arm][name][variant][metric] for scores in results.values()] for arm in ARMS]
+        baseline, stage3, control = values
+        values.extend(([a - b for a, b in zip(stage3, baseline)], [a - b for a, b in zip(stage3, control)]))
+        return f"| {name} / {variant} / {metric} | " + " | ".join(_describe(v) for v in values) + " |"
 
     if results:
-        for name, variants in next(iter(results.values()))["baseline"].items():
+        first = next(iter(results.values()))["baseline"]
+        lines += ["### Primary metrics", "", *header]
+        lines += [row(name, "original", metric) for name, metric in PRIMARY if name in first]
+        if baselines:
+            lines += ["", "### Gain over text-only baselines", "",
+                      "Both baselines are trained on the fact-check train split. The claim-only model never sees "
+                      "evidence; the overlap-only model sees only how many words claim and evidence share. "
+                      "On X-Fact Hindi (all REFUTES) accuracy is REFUTES recall.", "",
+                      "| Evaluation / metric | Majority | Claim-only | Overlap-only | Task 1.2 Hindi | Stage 3 "
+                      "| Stage 3 − claim-only | Stage 3 − overlap-only |", "|---|---:|---:|---:|---:|---:|---:|---:|"]
+            for name in TWO_WAY:
+                if name not in first or name not in baselines["claim_only"]:
+                    continue
+                for metric in ("accuracy", "macro_f1"):
+                    model_metric = "refutes_recall" if name == "xfact_hindi" else metric
+                    if name == "xfact_hindi" and metric == "macro_f1":
+                        continue
+                    claim, overlap = baselines["claim_only"][name][metric], baselines["overlap_only"][name][metric]
+                    hindi, stage3 = ([scores[arm][name]["original"][model_metric] for scores in results.values()]
+                                     for arm in ("baseline", "factcheck"))
+                    majority = baselines["claim_only"][name]["majority_rate"] if metric == "accuracy" else None
+                    cells = [f"{majority:.4f}" if majority is not None else "", f"{claim:.4f}", f"{overlap:.4f}",
+                             _describe(hindi), _describe(stage3), _describe([v - claim for v in stage3]),
+                             _describe([v - overlap for v in stage3])]
+                    lines.append(f"| {name} / {metric} | " + " | ".join(cells) + " |")
+        lines += ["", "### All metrics", "", *header]
+        for name, variants in first.items():
             for variant, metrics in variants.items():
-                for metric in metrics:
-                    values = [[scores[arm][name][variant][metric] for scores in results.values()] for arm in ARMS]
-                    baseline, stage3, control = values
-                    values.extend(([a - b for a, b in zip(stage3, baseline)],
-                                   [a - b for a, b in zip(stage3, control)]))
-                    cells = " | ".join(describe(values_by_seed) for values_by_seed in values)
-                    lines.append(f"| {name} / {variant} / {metric} | {cells} |")
+                lines += [row(name, variant, metric) for metric in metrics]
     return "\n".join(lines) + "\n"
 
 
@@ -218,8 +281,9 @@ def run_matrix(config: dict, data: dict, seeds: list[int], publish: Callable[[],
                          for arm, model in models.items()}
         summary = run_root / "summary.json"
         if not summary.is_file() or len(_read(summary)["seeds"]) <= len(results):
-            (run_root / "RESULTS.md").write_text(render_report(results), encoding="utf-8")
-            write_metadata(summary, {"seeds": results})
+            baselines = data.get("text_only_baselines")
+            (run_root / "RESULTS.md").write_text(render_report(results, baselines), encoding="utf-8")
+            write_metadata(summary, {"seeds": results, "text_only_baselines": baselines})
         if publish:
             publish()
     return results

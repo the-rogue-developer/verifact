@@ -24,7 +24,8 @@ from ..labels import REFUTES, SUPPORTS
 from ..preprocess.langid import detect_language
 from .checkpoints import job_identity
 from .factcheck_nli import (IndependentScorer, claim_only_baseline, copy_similarity_sweep, drop_near_copy_pairs,
-                            lexical_overlap_by_label, limit_negation, screen_reviews)
+                            lexical_overlap_by_label, limit_negation, match_overlap, overlap_bin_edges,
+                            overlap_histogram, overlap_only_baseline, screen_reviews)
 from .manifest import fingerprint_path, fingerprint_rows, write_metadata
 from .training_data import check_overlap, claim_key, claim_keys
 
@@ -308,6 +309,36 @@ def finalize_train(rows: list[dict], config: dict, negation_gap: float | None) -
         rows, extra = limit_negation(rows, markers, negation_gap, seed)
         removed += extra
     return rows, single_label, removed
+
+
+def finalize_train_matched(rows: list[dict], config: dict, negation_gap: float,
+                           stopwords: set[str]) -> tuple[list[dict], list, int, dict]:
+    """Cap negated SUPPORTS, then balance labels by overlap matching instead of random sampling.
+
+    Matching and the negation cap each remove rows the other one measures:
+    matching drops REFUTES (moving their negation share), the cap drops
+    SUPPORTS (unbalancing some cells). So they alternate until both hold;
+    every round only removes rows, so this settles within a few rounds. The
+    last step is always a match, so the overlap distributions stay equal.
+    """
+    markers = config["title_support"]["negation"]
+    share, seed = config["balance"]["refutes_share"], config["balance"]["seed"]
+    rows, negated = limit_negation(rows, markers, negation_gap, seed)
+    edges = overlap_bin_edges(rows, stopwords, config["balance"]["overlap_bins"])
+    before = overlap_histogram(rows, stopwords, edges)
+    removed = Counter()
+    for rounds in range(1, 11):
+        rows, info = match_overlap(rows, stopwords, edges, share, seed)
+        removed.update(info["removed"])
+        gap = _negation_gap(_negation_by_label(rows, markers)) or 0
+        if gap <= negation_gap:
+            break
+        rows, extra = limit_negation(rows, markers, negation_gap, seed)
+        negated += extra
+    return rows, info["single_label_groups"], negated, {
+        "bin_edges": edges, "rounds": rounds, "converged": gap <= negation_gap,
+        "removed_by_matching": dict(removed), "before": before, "after": overlap_histogram(rows, stopwords, edges),
+    }
 
 
 def replay_reviews(directory: Path) -> tuple[list[dict], dict]:
@@ -682,8 +713,16 @@ def collect_dataset(config: dict, output: Path, limit: int, *, sources=None, fet
     markers = config["title_support"]["negation"]
     negation_stages = {"before_preference": _negation_by_label(splits["train"], markers, score_only=True),
                        "after_preference": _negation_by_label(splits["train"], markers)}
-    splits["train"], single_label, removed_supports = finalize_train(
-        splits["train"], config, nli_config["train_negation_gap"] if use_nli else None)
+    stopwords = set(crawl["reasoning"]["topic_stopwords"])
+    overlap_matching = unmatched_train = None
+    if use_nli and config["balance"].get("overlap_bins"):
+        # The plain balanced train is kept only to measure the baselines before matching.
+        unmatched_train, _, _ = finalize_train(splits["train"], config, nli_config["train_negation_gap"])
+        splits["train"], single_label, removed_supports, overlap_matching = finalize_train_matched(
+            splits["train"], config, nli_config["train_negation_gap"], stopwords)
+    else:
+        splits["train"], single_label, removed_supports = finalize_train(
+            splits["train"], config, nli_config["train_negation_gap"] if use_nli else None)
     if use_nli:
         split_drops["balancing_removed_negated_supports"] = removed_supports
     negation_stages["after_downsampling"] = _negation_by_label(splits["train"], markers)
@@ -776,8 +815,19 @@ def collect_dataset(config: dict, output: Path, limit: int, *, sources=None, fet
                                                  for stage, shares in negation_stages.items()}
         report["train_negation_gap"] = _negation_gap(negation_stages["after_downsampling"])
         report["claim_only_baseline"] = claim_only_baseline(splits, config["claim_only_baseline"])
-        report["train_lexical_overlap_by_label"] = lexical_overlap_by_label(
-            splits["train"], set(crawl["reasoning"]["topic_stopwords"]))
+        report["train_lexical_overlap_by_label"] = lexical_overlap_by_label(splits["train"], stopwords)
+        tests = {name: splits[name] for name in ("test_time", "test_publisher")}
+        report["overlap_only_baseline"] = overlap_only_baseline(splits["train"], tests, stopwords)
+        if overlap_matching is not None:
+            report["train_overlap_matching"] = overlap_matching
+            unmatched = {**splits, "train": unmatched_train}
+            report["before_overlap_matching"] = {
+                "train_labels": label_counts(unmatched_train),
+                "train_negation_gap": _negation_gap(_negation_by_label(unmatched_train, markers)),
+                "train_lexical_overlap_by_label": lexical_overlap_by_label(unmatched_train, stopwords),
+                "claim_only_baseline": claim_only_baseline(unmatched, config["claim_only_baseline"]),
+                "overlap_only_baseline": overlap_only_baseline(unmatched_train, tests, stopwords),
+            }
     if pilot:
         targets = collection["targets"]
         metrics = {"usable_share": (len(accepted) / max(1, len(reviews)), targets["usable_share"]),

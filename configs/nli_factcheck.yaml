@@ -30,6 +30,12 @@ matrix:
   collection_config: configs/factcheck_data.yaml
   collection_dir: data/processed/factchecks/full
   evaluation_batch_size: 32
+  # Share of claim content words found in the evidence. 0.5 is the floor the
+  # collection's grounding rule sets for derived SUPPORTS, so "low" holds
+  # only REFUTES in the fact-check tests; "high" is where copying would pay.
+  overlap_buckets:
+    edges: [0.5, 0.8]
+    names: [low, mid, high]
   diagnostic:
     shuffle_seed: 42
     fallback_mask_token: "[MASK]"

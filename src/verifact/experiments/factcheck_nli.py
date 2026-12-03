@@ -505,7 +505,20 @@ def lexical_overlap_by_label(rows: list[dict], stopwords: set[str]) -> dict:
     return result
 
 
-def claim_only_baseline(splits: dict, settings: dict) -> dict:
+def _baseline_scores(labels: list[str], predictions) -> dict:
+    """Accuracy and two-way macro-F1 next to the majority rate, so a baseline is read against chance."""
+    from sklearn.metrics import f1_score
+
+    predictions = list(predictions)
+    accuracy = sum(label == guess for label, guess in zip(labels, predictions, strict=True)) / len(labels)
+    majority = max(Counter(labels).values()) / len(labels)
+    return {"n": len(labels), "accuracy": accuracy, "majority_rate": majority,
+            "accuracy_minus_majority": accuracy - majority,
+            "macro_f1": f1_score(labels, predictions, labels=[SUPPORTS, REFUTES], average="macro", zero_division=0),
+            "predicted_supports_share": sum(guess == SUPPORTS for guess in predictions) / len(labels)}
+
+
+def claim_only_baseline(splits: dict, settings: dict, names: tuple[str, ...] = ("test_time", "test_publisher")) -> dict:
     from ..baselines.tfidf import predict_tfidf, train_tfidf
 
     train = [{"claim": row["claim"], "label": row["label"]} for row in splits["train"]]
@@ -513,15 +526,126 @@ def claim_only_baseline(splits: dict, settings: dict) -> dict:
         return {"status": "insufficient_train_labels"}
     model = train_tfidf(train, mode="single", **settings)
     report = {"train_n": len(train)}
-    for name in ("test_time", "test_publisher"):
+    for name in names:
         rows = [{"claim": row["claim"], "label": row["label"]} for row in splits[name]]
-        if not rows:
-            report[name] = {"n": 0}
+        report[name] = _baseline_scores([row["label"] for row in rows], predict_tfidf(model, rows, mode="single")
+                                        ) if rows else {"n": 0}
+    return report
+
+
+def claim_overlap(row: dict, stopwords: set[str]) -> float:
+    """Share of the claim's content words that the evidence also contains (0 = none, 1 = all)."""
+    return 1 - unsupported_share(row["evidence"], row["claim"], stopwords)
+
+
+def overlap_features(row: dict, stopwords: set[str]) -> list[float]:
+    """Only how much claim and evidence share, never what they say.
+
+    Claim coverage, Jaccard of the content-word sets and the copy similarity
+    used by the near-copy filter. A model that does well on these alone has
+    found a lexical shortcut rather than an inference.
+    """
+    def content(text):
+        return {_stem(word) for word in _tokens(text)
+                if word not in stopwords and (len(word) > 2 or word.isdecimal())}
+
+    claim, evidence = content(row["claim"]), content(row["evidence"])
+    jaccard = len(claim & evidence) / len(claim | evidence) if claim | evidence else 0.0
+    return [claim_overlap(row, stopwords), jaccard, copy_similarity(row["evidence"], row["claim"])]
+
+
+def overlap_bin_edges(rows: list[dict], stopwords: set[str], bins: int) -> list[float]:
+    """Inner quantile edges of the pooled overlap; tied quantiles merge (many claims overlap fully)."""
+    values = sorted(claim_overlap(row, stopwords) for row in rows)
+    if not values:
+        return []
+    return sorted({values[min(len(values) - 1, len(values) * step // bins)] for step in range(1, bins)})
+
+
+def _bin(value: float, edges: list[float]) -> int:
+    import bisect
+
+    return bisect.bisect_right(edges, value)
+
+
+def overlap_histogram(rows: list[dict], stopwords: set[str], edges: list[float]) -> dict:
+    """Per label: n, mean overlap and the share of rows in each overlap bin."""
+    result = {}
+    for label in (SUPPORTS, REFUTES):
+        values = [claim_overlap(row, stopwords) for row in rows if row["label"] == label]
+        counts = Counter(_bin(value, edges) for value in values)
+        result[label] = {"n": len(values), "mean": sum(values) / len(values) if values else None,
+                         "bin_shares": [counts[index] / len(values) if values else None
+                                        for index in range(len(edges) + 1)]}
+    return result
+
+
+def match_overlap(rows: list[dict], stopwords: set[str], edges: list[float], refutes_share: float,
+                  seed: int) -> tuple[list[dict], dict]:
+    """Downsample within overlap bins so SUPPORTS and REFUTES share one overlap distribution.
+
+    Without this, SUPPORTS evidence repeats more of its claim's words than
+    REFUTES evidence does, so "high overlap means SUPPORTS" would score well.
+    This replaces random label balancing: cells are (publisher, language,
+    overlap bin). With r = refutes / supports, a cell keeps m = min(S, R / r)
+    SUPPORTS and r * m REFUTES, the largest choice that has the requested
+    ratio in every cell. The same ratio in every bin of a group means the two
+    labels have the same overlap distribution there, and so overall too.
+    REFUTES paired with a kept correction are taken first, so contrast pairs
+    survive where possible. Groups with a single label are kept unchanged and
+    reported, as balance_train does.
+    """
+    import random
+
+    ratio = refutes_share / (1 - refutes_share)
+    rng = random.Random(seed)
+    groups = defaultdict(lambda: {SUPPORTS: [], REFUTES: []})
+    for row in rows:
+        groups[row["publisher_domain"], row["lang"]][row["label"]].append(row)
+    keep, single_label = set(), []
+    for (domain, lang), labels in sorted(groups.items()):
+        if not labels[SUPPORTS] or not labels[REFUTES]:
+            single_label.append({"publisher": domain, "language": lang,
+                                 "labels": {label: len(labels[label]) for label in (REFUTES, SUPPORTS)}})
+            keep.update(row["id"] for row in labels[SUPPORTS] + labels[REFUTES])
             continue
-        labels = [row["label"] for row in rows]
-        predictions = predict_tfidf(model, rows, mode="single")
-        accuracy = sum(label == guess for label, guess in zip(labels, predictions, strict=True)) / len(rows)
-        majority = max(Counter(labels).values()) / len(rows)
-        report[name] = {"n": len(rows), "accuracy": accuracy, "majority_rate": majority,
-                        "accuracy_minus_majority": accuracy - majority}
+        cells = defaultdict(lambda: {SUPPORTS: [], REFUTES: []})
+        for label in (SUPPORTS, REFUTES):
+            for row in labels[label]:
+                cells[_bin(claim_overlap(row, stopwords), edges)][label].append(row)
+        for index in sorted(cells):
+            supports, refutes = cells[index][SUPPORTS], cells[index][REFUTES]
+            n_supports = min(len(supports), int(len(refutes) / ratio + 1e-9))
+            n_refutes = min(len(refutes), round(n_supports * ratio + 1e-9))  # 0.6 / 0.4 is 1.4999...
+            chosen = rng.sample(supports, n_supports)
+            paired_ids = {row.get("contrast_group_id") for row in chosen} - {None}
+            paired = [row for row in refutes if row.get("contrast_group_id") in paired_ids]
+            rest = [row for row in refutes if row.get("contrast_group_id") not in paired_ids]
+            picked = paired[:n_refutes] + rng.sample(rest, max(0, n_refutes - len(paired)))
+            keep.update(row["id"] for row in chosen + picked)
+    kept_groups = Counter(row.get("contrast_group_id") for row in rows if row["id"] in keep)
+    result = []
+    for row in rows:
+        if row["id"] not in keep:
+            continue
+        if row.get("contrast_group_id") and kept_groups[row["contrast_group_id"]] < 2:
+            row = {key: value for key, value in row.items() if key != "contrast_group_id"}
+        result.append(row)
+    removed = Counter(row["label"] for row in rows if row["id"] not in keep)
+    return result, {"removed": {label: removed[label] for label in (SUPPORTS, REFUTES)},
+                    "single_label_groups": single_label}
+
+
+def overlap_only_baseline(train: list[dict], tests: dict, stopwords: set[str]) -> dict:
+    """Logistic regression on overlap features alone, scored against the majority rate."""
+    from sklearn.linear_model import LogisticRegression
+
+    if len({row["label"] for row in train}) != 2:
+        return {"status": "insufficient_train_labels"}
+    model = LogisticRegression(max_iter=1000).fit([overlap_features(row, stopwords) for row in train],
+                                                   [row["label"] for row in train])
+    report = {"train_n": len(train), "features": ["claim_coverage", "jaccard", "copy_similarity"]}
+    for name, rows in tests.items():
+        report[name] = _baseline_scores([row["label"] for row in rows], model.predict(
+            [overlap_features(row, stopwords) for row in rows])) if rows else {"n": 0}
     return report

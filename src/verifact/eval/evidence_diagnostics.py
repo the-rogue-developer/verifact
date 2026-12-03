@@ -41,13 +41,33 @@ def shuffled_evidence(rows: list[dict], seed: int) -> list[str]:
     return result
 
 
-def score_evidence(verifier, rows: list[dict], *, two_way: bool, diagnostic: dict | None = None) -> dict:
+def bucket_metrics(rows: list[dict], predictions: list[str], buckets: list[str]) -> dict:
+    """Accuracy and per-label recall inside each bucket (e.g. low/mid/high claim-evidence overlap).
+
+    Macro-F1 is left out on purpose: a bucket can hold a single gold label
+    (fact-check SUPPORTS never have low overlap), where it is meaningless.
+    """
+    result = {}
+    for bucket in dict.fromkeys(buckets):
+        members = [index for index, name in enumerate(buckets) if name == bucket]
+        gold = Counter(rows[index]["label"] for index in members)
+        hits = Counter(rows[index]["label"] for index in members if predictions[index] == rows[index]["label"])
+        result[bucket] = {"n": len(members), "label_counts": dict(gold),
+                          "accuracy": sum(hits.values()) / len(members),
+                          "recall": {label: hits[label] / count for label, count in gold.items()}}
+    return result
+
+
+def score_evidence(verifier, rows: list[dict], *, two_way: bool, diagnostic: dict | None = None,
+                   buckets: list[str] | None = None) -> dict:
     if not rows:
         raise ValueError("Evaluation requires nonempty rows")
     labels = [SUPPORTS, REFUTES] if two_way else sorted({row["label"] for row in rows})
     gold = [row["label"] for row in rows]
     claims = [row["claim"] for row in rows]
     evidence = [row["evidence"] for row in rows]
+    if buckets is not None and len(buckets) != len(rows):
+        raise ValueError("Provide one bucket per row")
     if two_way and (not set(gold) <= set(labels) or not set(labels) <= set(verifier.labels)):
         raise ValueError("Two-way evaluation requires SUPPORTS and REFUTES labels")
 
@@ -69,6 +89,8 @@ def score_evidence(verifier, rows: list[dict], *, two_way: bool, diagnostic: dic
         metrics["prediction_counts"] = dict(Counter(predictions))
         if name == "original":
             original = metrics
+            if buckets is not None:
+                metrics["by_bucket"] = bucket_metrics(rows, predictions, buckets)
         changes = Counter(row["lang"] for row, old, new in zip(rows, evidence, texts) if old != new)
         metrics["changed_evidence_rows"] = sum(changes.values())
         metrics["changed_by_language"] = dict(changes)

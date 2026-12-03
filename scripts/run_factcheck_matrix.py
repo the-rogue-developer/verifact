@@ -38,8 +38,10 @@ def main(argv: list[str] | None = None):
     finished = all((root / "stage3" / f"seed-{seed}" / arm / "trained.json").is_file()
                    for seed in seeds for arm in ("factcheck", "control"))
     check_disk(root, scratch, matrix, directory_bytes(root / "active"), finished=finished)
-    references = load_config(matrix["collection_config"])["references"]
-    data = prepare_inputs(Path(matrix["collection_dir"]), references, scratch / "inputs")
+    collection = load_config(matrix["collection_config"])
+    diagnostics = {**matrix["overlap_buckets"], "claim_only": collection["claim_only_baseline"],
+                   "stopwords": set(collection["articles"]["reasoning"]["topic_stopwords"])}
+    data = prepare_inputs(Path(matrix["collection_dir"]), collection["references"], scratch / "inputs", diagnostics)
     print(f"Audited {len(data['train'])} fact-check training rows. Seeds: {seeds}", flush=True)
     if args.preflight:
         return data

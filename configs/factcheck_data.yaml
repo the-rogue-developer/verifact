@@ -185,6 +185,10 @@ split:
 balance:
   refutes_share: 0.60
   seed: 42
+  # NLI profiles: balance train within (publisher, language, overlap decile)
+  # cells instead of at random, so SUPPORTS and REFUTES have the same
+  # claim-evidence word-overlap distribution. null keeps random balancing.
+  overlap_bins: 10
 references:
   fever_train: data/processed/fever/train.jsonl
   fever_dev: data/processed/fever/dev.jsonl

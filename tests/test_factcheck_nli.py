@@ -4,11 +4,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from verifact.config import load_config
-from verifact.experiments.factcheck_data import _contrastive_pairs, finalize_train
+from verifact.experiments.factcheck_data import (_contrastive_pairs, _negation_by_label, _negation_gap,
+                                                finalize_train, finalize_train_matched)
 from verifact.experiments.factcheck_nli import (IndependentScorer, _corrections, candidate_rows, claim_only_baseline,
                                                 clean_correction, merge_scores,
                                                 copy_similarity_sweep, drop_near_copy_pairs, limit_negation, near_copy,
-                                                incomplete_claim, screen_reviews,
+                                                incomplete_claim, match_overlap, overlap_bin_edges,
+                                                overlap_histogram, overlap_only_baseline, screen_reviews,
                                                 unsupported_share)
 from verifact.labels import REFUTES, SUPPORTS
 
@@ -324,3 +326,73 @@ def test_downloaded_scores_merge_and_candidates_load_from_either_cache(tmp_path)
     (tmp_path / "progress.jsonl").write_text(json.dumps({"outcome": [pair, None, False]}) + "\n{\"torn",
                                              encoding="utf-8")
     assert candidate_rows(tmp_path / "candidates.jsonl") == candidate_rows(tmp_path / "progress.jsonl") == [pair]
+
+
+_SHARED = ["apple", "brick", "cedar", "delta"]
+_FRESH = ["eagle", "flint", "grove", "heron"]
+
+
+def _overlap_row(row_id, label, shared, *, negated=False, group=None, publisher="example.in"):
+    """Evidence holds the four _SHARED words; the claim reuses `shared` of them (overlap shared / 4)."""
+    claim = " ".join(_SHARED[:shared] + _FRESH[shared:]) + (" not" if negated else "")
+    row = {"id": row_id, "label": label, "claim": claim, "evidence": " ".join(_SHARED) + " zebra",
+           "publisher_domain": publisher, "lang": "en"}
+    if group:
+        row["contrast_group_id"] = group
+    return row
+
+
+def _skewed_rows():
+    # SUPPORTS overlap a lot (3-4 of 4 words); REFUTES are spread over 0-4.
+    rows = [_overlap_row(f"s{i}", SUPPORTS, 4 if i % 2 else 3) for i in range(40)]
+    rows += [_overlap_row(f"r{i}", REFUTES, i % 5) for i in range(150)]
+    return rows
+
+
+def test_overlap_matching_gives_both_labels_the_same_overlap_distribution():
+    rows = _skewed_rows()
+    edges = overlap_bin_edges(rows, set(), 10)
+    before = overlap_histogram(rows, set(), edges)
+    assert before[SUPPORTS]["mean"] - before[REFUTES]["mean"] > 0.3
+    kept, info = match_overlap(rows, set(), edges, 0.6, 7)
+    after = overlap_histogram(kept, set(), edges)
+    assert after[SUPPORTS]["bin_shares"] == after[REFUTES]["bin_shares"]
+    assert after[SUPPORTS]["mean"] == after[REFUTES]["mean"]
+    # REFUTES below the lowest SUPPORTS overlap have no partner and are removed.
+    assert min(1 - unsupported_share(row["evidence"], row["claim"], set()) for row in kept) == 0.75
+    # Each cell holds 60/40: 30 REFUTES per 3- or 4-word bin allow 20 SUPPORTS each.
+    assert Counter(row["label"] for row in kept) == {SUPPORTS: 40, REFUTES: 60}
+    assert info["removed"] == {SUPPORTS: 0, REFUTES: 90}
+
+
+def test_overlap_matching_keeps_the_partner_of_a_kept_correction_and_single_label_groups():
+    rows = [_overlap_row("s", SUPPORTS, 4, group="g"), _overlap_row("g", REFUTES, 4, group="g")]
+    rows += [_overlap_row(f"r{i}", REFUTES, 4) for i in range(5)]
+    rows += [_overlap_row("other", REFUTES, 0, publisher="only-refutes.in")]
+    kept, info = match_overlap(rows, set(), [], 0.6, 1)
+    ids = {row["id"] for row in kept}
+    assert {"s", "g", "other"} <= ids and len(ids) == 4  # 1 SUPPORTS, round(1.5) = 2 REFUTES, the solo group
+    assert next(row for row in kept if row["id"] == "g")["contrast_group_id"] == "g"
+    assert info["single_label_groups"][0]["publisher"] == "only-refutes.in"
+
+
+def test_matched_train_keeps_the_negation_gap_and_stays_matched():
+    config = load_config(CONFIG)
+    rows = _skewed_rows()
+    for row in rows[:20]:  # half the SUPPORTS claims are negated; no REFUTES are
+        row["claim"] += " not"
+    kept, _, negated, info = finalize_train_matched(rows, config, 0.10, set())
+    markers = config["title_support"]["negation"]
+    assert _negation_gap(_negation_by_label(kept, markers)) <= 0.10
+    assert negated > 0 and info["converged"]
+    assert info["after"][SUPPORTS]["bin_shares"] == info["after"][REFUTES]["bin_shares"]
+
+
+def test_overlap_only_baseline_finds_an_overlap_shortcut():
+    train = [_overlap_row(f"s{i}", SUPPORTS, 4) for i in range(40)]
+    train += [_overlap_row(f"r{i}", REFUTES, i % 2) for i in range(60)]
+    test = [_overlap_row(f"t{i}", SUPPORTS if i < 30 else REFUTES, 4 if i < 30 else i % 2) for i in range(60)]
+    report = overlap_only_baseline(train, {"test_time": test, "test_publisher": []}, set())
+    assert report["test_time"]["majority_rate"] == 0.5
+    assert report["test_time"]["accuracy_minus_majority"] > 0.3
+    assert report["test_publisher"] == {"n": 0}

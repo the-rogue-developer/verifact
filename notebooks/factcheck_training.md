@@ -215,6 +215,64 @@ revision and precision, not the device, so the GPU scores are reused locally.
 The Kaggle script does not apply the FEVER/X-Fact blocklist, so it scores a
 superset of corrections. Any pair it lacks is scored on the laptop CPU.
 
+### Step 3: overlap-matched train split
+
+`balance.overlap_bins: 10` replaces random 60/40 REFUTES downsampling in
+train. Train rows are grouped into (publisher, language, overlap decile)
+cells. Overlap is the share of the claim's content words found in the
+evidence. In each cell with S SUPPORTS and R REFUTES, the build keeps
+m = min(S, R / 1.5) SUPPORTS and 1.5·m REFUTES. Every cell then holds 60/40,
+so both labels have the same overlap distribution. No other choice keeps more
+rows while matching exactly. Matching and the negation cap alternate until
+the gap is at most 10 points, and the last step is always a match.
+
+Why it is needed: derived SUPPORTS must pass the grounding rule (at most 50%
+of their content words missing from the evidence). So no SUPPORTS has
+overlap below 0.5, while REFUTES are spread over the whole range. Without
+matching, "high overlap means SUPPORTS" would be a free shortcut. The cost is
+that train has no REFUTES below 0.5 overlap. The overlap-stratified Stage 3
+metrics show whether that hurts on low-overlap test claims.
+
+`report.json` records the bin edges, the per-label bin shares before and
+after (`train_overlap_matching`) and the claim-only and overlap-only
+baselines before and after (`before_overlap_matching`). The overlap-only
+baseline is logistic regression on three numbers per pair: claim coverage,
+content-word Jaccard and copy similarity.
+
+### Step 4: human spot check of derived SUPPORTS
+
+```powershell
+.\.venv\Scripts\python.exe scripts\supports_spotcheck.py export --collection data/processed/factchecks/full
+# fill "grounded" with yes/no in supports_spotcheck.csv, then:
+.\.venv\Scripts\python.exe scripts\supports_spotcheck.py score --collection data/processed/factchecks/full
+```
+
+The export is 40 English and 20 Hindi random derived SUPPORTS from train.
+Scoring gives the grounded rate with a 95% Wilson interval. The Wilson
+interval stays sensible for n = 60 and rates near 1, where the normal
+approximation does not. Scoring also tests two stricter rules: entailment
+≥ 0.95, and that every number and capitalised name in the correction appears
+in the evidence. For each rule it reports how many derived SUPPORTS it would
+remove per split, and how many of the reviewed "no" and "yes" rows it would
+catch.
+
+## Stage 3 evaluation plan
+
+The headline numbers come first in `RESULTS.md`:
+- X-Fact 2-way macro-F1
+- X-Fact Hindi REFUTES recall (that slice is all REFUTES, so only recall is
+  meaningful)
+
+Every two-way set also reports:
+- **Overlap buckets:** low (< 0.5), mid (0.5–0.8) and high (≥ 0.8)
+  claim–evidence overlap, with accuracy and per-label recall. Macro-F1 is
+  not used here, because the low fact-check bucket holds only REFUTES.
+- **Gain over the text-only baselines:** the claim-only and overlap-only
+  baselines are trained on the same fact-check train split, and the report
+  shows their majority rate, accuracy and macro-F1.
+- **Verdict-word masking and evidence shuffling:** these were already part
+  of the Stage 3 evaluation.
+
 ## Kaggle after pilot approval
 
 1. Attach the private inputs for the approved full collection, including

@@ -68,13 +68,16 @@ def test_matrix_trains_two_matched_arms_from_same_tiny_parent(tmp_path, tiny_nli
     dev = [pair(1, SUPPORTS, "dev", text="The date is correct."), pair(2, REFUTES, "dev", text="This is false.")]
     hindi = [pair(1, REFUTES, "hindi", "hi", text="यह झूठा है।")]
     frames = {name: hindi if name == "xfact_hindi" else dev for name in factcheck_matrix.EVALUATIONS}
+    frames["test_time"] = [{**row, "overlap_bucket": bucket} for row, bucket in zip(dev, ["low", "high"])]
     paths = {}
     for name, rows in {**frames, "train": train, "dev": dev}.items():
         path = tmp_path / "input" / f"{name}.jsonl"
         write_jsonl(rows, path)
         paths[name] = path
     control_pool = {label: [pair(i, label, label) for i in range(4)] for label in (SUPPORTS, REFUTES)}
-    data = {"files": paths, "train": train, "held_out": frames,
+    baselines = {kind: {name: {"accuracy": 0.5, "macro_f1": 0.4, "majority_rate": 0.5}
+                        for name in factcheck_matrix.TWO_WAY} for kind in ("claim_only", "overlap_only")}
+    data = {"files": paths, "train": train, "held_out": frames, "text_only_baselines": baselines,
             "control_pool": control_pool, "reference_hashes": {"fixture": "test"}}
     results = factcheck_matrix.run_matrix(config, data, [42])
     assert set(results[42]) == {"baseline", "factcheck", "control"}
@@ -85,7 +88,13 @@ def test_matrix_trains_two_matched_arms_from_same_tiny_parent(tmp_path, tiny_nli
     job = tmp_path / "persistent" / "stage3" / "seed-42"
     assert all((job / arm / "trained.json").is_file() for arm in ("factcheck", "control"))
     assert (job / "baseline" / "evaluated.json").is_file()
-    assert "paired by seed" in (job.parent / "RESULTS.md").read_text(encoding="utf-8")
+    report = (job.parent / "RESULTS.md").read_text(encoding="utf-8")
+    assert "paired by seed" in report
+    assert report.index("xfact_test / original / macro_f1") < report.index("### All metrics")
+    assert "| test_time / accuracy | 0.5000 | 0.5000 | 0.5000 |" in report
+    bucketed = results[42]["factcheck"]["test_time"]["original"]
+    assert bucketed["overlap_low/n"] == 1 and bucketed["overlap_high/n"] == 1
+    assert "overlap_low/n" not in results[42]["factcheck"]["test_publisher"]["original"]
     assert factcheck_matrix.run_matrix(config, data, [42]) == results
 
 
@@ -93,3 +102,37 @@ def test_matrix_rejects_pilot_input_before_loading_datasets(tmp_path):
     (tmp_path / "report.json").write_text(json.dumps({"profile": "pilot"}), encoding="utf-8")
     with pytest.raises(ValueError, match="Pilot data is for review"):
         factcheck_matrix.prepare_inputs(tmp_path, {}, tmp_path / "generated")
+
+
+def test_bucket_metrics_report_accuracy_and_recall_per_overlap_bucket():
+    rows = [pair(1, SUPPORTS, "a"), pair(2, REFUTES, "b"), pair(3, REFUTES, "c"), pair(4, SUPPORTS, "d")]
+
+    class Verifier:
+        labels = [REFUTES, SUPPORTS]
+
+        def predict(self, claims, evidence):
+            return [{SUPPORTS: 1.0}] * len(claims)
+
+    scores = score_evidence(Verifier(), rows, two_way=True, buckets=["low", "low", "high", "high"])
+    buckets = scores["original"]["by_bucket"]
+    assert buckets["low"] == {"n": 2, "label_counts": {SUPPORTS: 1, REFUTES: 1}, "accuracy": 0.5,
+                              "recall": {SUPPORTS: 1.0, REFUTES: 0.0}}
+    assert buckets["high"]["accuracy"] == 0.5
+    with pytest.raises(ValueError, match="one bucket per row"):
+        score_evidence(Verifier(), rows, two_way=True, buckets=["low"])
+
+
+def test_text_diagnostics_tag_two_way_rows_and_score_both_baselines():
+    shared = "apple brick cedar delta"
+    train = [{"claim": f"apple brick cedar delta {i}", "evidence": shared, "label": SUPPORTS} for i in range(20)]
+    train += [{"claim": f"eagle flint grove heron {i}", "evidence": shared, "label": REFUTES} for i in range(20)]
+    evaluation = {name: train[18:22] for name in factcheck_matrix.EVALUATIONS}
+    settings = {"edges": [0.5, 0.8], "names": ["low", "mid", "high"], "stopwords": set(),
+                "claim_only": load_config(ROOT / "configs" / "factcheck_data.yaml")["claim_only_baseline"]}
+    tagged, baselines = factcheck_matrix.text_diagnostics(train, evaluation, settings)
+    assert [row["overlap_bucket"] for row in tagged["test_time"]] == ["high", "high", "low", "low"]
+    assert "overlap_bucket" not in tagged["fever_dev"][0]
+    assert set(baselines["overlap_only"]) >= set(factcheck_matrix.TWO_WAY)
+    assert baselines["overlap_only"]["test_time"]["accuracy"] == 1.0
+    with pytest.raises(ValueError, match="one more name"):
+        factcheck_matrix.text_diagnostics(train, evaluation, {**settings, "names": ["low", "high"]})

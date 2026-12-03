@@ -6,6 +6,7 @@ import json
 import re
 import sqlite3
 import sys
+import time
 from collections import Counter, defaultdict
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -76,6 +77,7 @@ class IndependentScorer:
                                      truncation=False, verbose=False) if pending else {}
             indices = sorted(range(len(pending)), key=lambda index: len(encoded["input_ids"][index]))
             batch_size = self.config["batch_size"]
+            started = time.monotonic()  # pairs are sorted by length, so early batches run fastest
             for start in range(0, len(pending), batch_size):
                 batch = indices[start:start + batch_size]
                 bounded = [index for index in batch if len(encoded["input_ids"][index]) <= self.config["max_length"]]
@@ -91,8 +93,13 @@ class IndependentScorer:
                 db.executemany("INSERT OR REPLACE INTO scores VALUES (?,?)",
                                [(keys[pending[index]], json.dumps(scores[pending[index]])) for index in bounded])
                 db.commit()
-                if start // batch_size % 10 == 9 or start + batch_size >= len(pending):
-                    print(f"Independent NLI {phase}: {min(start + batch_size, len(pending))}/{len(pending)}",
+                done = min(start + batch_size, len(pending))
+                first_thousand = done >= 1000 and done - len(batch) < 1000
+                if start // batch_size % 10 == 9 or done == len(pending) or first_thousand:
+                    rate = done / max(time.monotonic() - started, 1e-9)
+                    print(f"Independent NLI {phase}: {done}/{len(pending)} at {rate:.1f} pairs/s, "
+                          f"~{(len(pending) - done) / rate / 60:.0f} min left"
+                          + (" (speed check after the first 1,000 pairs)" if first_thousand else ""),
                           file=sys.stderr, flush=True)
         return [scores[pair] for pair in pairs]
 

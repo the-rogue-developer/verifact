@@ -1,0 +1,40 @@
+task: {type: pair} # keep the original three-way NLI head
+model:
+  max_length: 320
+train:
+  epochs: 2
+  learning_rate: 1.5e-5
+  batch_size: 16
+  grad_accum: 1
+  eval_batch_size: 32
+  warmup_ratio: 0.06
+  weight_decay: 0.01
+  fp16: true
+  class_weights: false # the two arms have matched label counts
+  checkpoint_steps: 100
+  final_fp16: true
+tracking:
+  enabled: true
+  experiment: verifact-factcheck-training
+matrix:
+  seeds: [42, 13, 2026]
+  root: artifacts/factcheck-training
+  scratch: artifacts/factcheck-training-scratch
+  restore_from: null
+  kaggle_backup_dataset: null
+  checkpoint_gib: 3.5
+  final_model_gib: 0.6
+  reserve_gib: 0.5
+  storage_budget_gib: null
+  checkpoint_template: "artifacts/full-training/full/seed-{seed}/hindi/best"
+  collection_config: configs/factcheck_data.yaml
+  collection_dir: data/processed/factchecks/full
+  evaluation_batch_size: 32
+  diagnostic:
+    shuffle_seed: 42
+    fallback_mask_token: "[MASK]"
+    verdict_words: ["fact check", fake, "false", "mostly false", misleading, "true", correct, incorrect,
+                    "not true", untrue, fabricated, baseless, hoax, genuine, authentic,
+                    "फर्जी", "फ़र्ज़ी", "फर्ज़ी", "फ़र्जी", "झूठ", "झूठा", "झूठी", "झूठे",
+                    "गलत", "ग़लत", "सच", "सच्चा", "सच्ची", "सही", "भ्रामक", "निराधार",
+                    "jhooth", "jhuth", "jhootha", "jhoothi", "galat", "sach", "sahi", "farzi", "farji", "bhramak"]

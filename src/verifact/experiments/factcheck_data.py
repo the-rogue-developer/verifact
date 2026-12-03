@@ -364,6 +364,47 @@ def load_progress(path: Path, identity: str) -> dict:
     return done
 
 
+def prepare_retry(path: Path, identity: str, retry: dict, publisher_of: dict) -> dict:
+    """Drop saved results selected for a re-fetch and re-stamp the rest for the current extractor.
+
+    Used after an extractor fix that targets one publisher: only the selected
+    failures are fetched again, everything else is kept. Re-stamping asserts
+    the fix leaves other output unchanged, which the regression check verifies.
+    Each retried entry records its round, so a page is retried at most
+    `max_rounds` times (e.g. an HTTP 403 stays dropped after one retry).
+    """
+    if not path.is_file():
+        return {"retried": {}, "kept": 0}
+    entries = []
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            try:
+                entries.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+    older = {entry.get("identity") for entry in entries} - {identity}
+    if len(older) > 1:
+        raise ValueError("The progress log mixes several older extraction settings; refusing to re-stamp it")
+    reasons, publishers = set(retry["reasons"]), set(retry["publishers"])
+    retried, kept, rounds = Counter(), [], {}
+    for entry in entries:
+        error = entry["outcome"][1]
+        if (publisher_of.get(entry["id"]) in publishers and error in reasons
+                and entry.get("retry_round", 0) < retry.get("max_rounds", 1)):
+            retried[error] += 1
+            rounds[entry["id"]] = entry.get("retry_round", 0) + 1
+        else:
+            kept.append({**entry, "identity": identity})
+    backup = path.with_name(f"{path.name}.before-retry-{datetime.now():%Y%m%d-%H%M%S}")
+    path.replace(backup)
+    with open(path, "w", encoding="utf-8") as handle:
+        for entry in kept:
+            handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    print(f"Retry: re-fetching {sum(retried.values())} saved failures {dict(retried)}; kept {len(kept)} results "
+          f"(backup: {backup.name})", file=sys.stderr, flush=True)
+    return {"retried": dict(retried), "kept": len(kept), "rounds": rounds, "backup": str(backup)}
+
+
 def _review_manifest(rows, publishers):
     fields = ("id", "claim", "orig_claim", "lang", "review_language", "title", "rating", "publisher",
               "publisher_domain", "url", "review_date", "source", "discovery_lane")
@@ -375,7 +416,8 @@ def _review_manifest(rows, publishers):
 
 def collect_dataset(config: dict, output: Path, limit: int, *, sources=None, fetcher=None,
                     reviewed_hinglish: Path | None = None, profile: str = "pilot",
-                    replay: dict | None = None, prepare_candidates: bool = False, nli_scorer=None) -> dict:
+                    replay: dict | None = None, prepare_candidates: bool = False, nli_scorer=None,
+                    retry: dict | None = None) -> dict:
     key = api_key() if sources is None else os.environ.get("FACTCHECK_API_KEY", "").strip()
     if limit < 1:
         raise ValueError("The review limit must be positive")
@@ -494,6 +536,10 @@ def collect_dataset(config: dict, output: Path, limit: int, *, sources=None, fet
         "ratings": config["ratings"],
         "extractors": [fingerprint_path(Path(__file__).parents[1] / "data" / name)["sha256"]
                        for name in ("factcheck_articles.py", "factcheck_reasoning.py")]})
+    retry_info = {}
+    if retry and use_cache:
+        publisher_of = {row["id"]: publisher for publisher, items in jobs.items() for _, row in items}
+        retry_info = prepare_retry(progress_path, extraction_identity, retry, publisher_of)
     done = load_progress(progress_path, extraction_identity) if use_cache else {}
     progress_lock = threading.Lock()
     transient = Counter()
@@ -539,6 +585,8 @@ def collect_dataset(config: dict, output: Path, limit: int, *, sources=None, fet
                 if use_cache:
                     entry = {"identity": extraction_identity, "id": row["id"], "row": fingerprint_rows([row]),
                              "outcome": [pair, error, extraction]}
+                    if row["id"] in retry_info.get("rounds", {}):
+                        entry["retry_round"] = retry_info["rounds"][row["id"]]
                     with progress_lock, open(progress_path, "a", encoding="utf-8") as handle:
                         handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
             if fetched % collection["progress_every"] == 0:
@@ -558,7 +606,7 @@ def collect_dataset(config: dict, output: Path, limit: int, *, sources=None, fet
                              "extractors": [fingerprint_path(Path(__file__).parents[1] / "data" / name)["sha256"]
                                             for name in ("factcheck_articles.py", "factcheck_reasoning.py")]})
     cached = json.loads(cache_manifest.read_text(encoding="utf-8")) if use_cache and cache_manifest.is_file() else None
-    if (cached and cache_path.is_file() and cached["identity"] == identity
+    if (cached and not retry_info and cache_path.is_file() and cached["identity"] == identity
             and cached["sha256"] == fingerprint_path(cache_path)["sha256"]):
         resolved = [entry["outcome"] for entry in iter_jsonl(cache_path)]
         print(f"Restored {len(resolved)} cached article outcomes", file=sys.stderr, flush=True)
@@ -586,7 +634,8 @@ def collect_dataset(config: dict, output: Path, limit: int, *, sources=None, fet
     if prepare_candidates:
         return {"profile": profile, "reviews_seen": len(reviews), "article_outcomes": len(resolved),
                 "reviews_with_windows": sum(item[2] is not None for item in resolved),
-                "candidate_cache": str(cache_path)}
+                "candidate_cache": str(cache_path),
+                "retry": {key: value for key, value in retry_info.items() if key != "rounds"} or None}
     screened = {}
     nli_audit = []
     nli_by_id = {}

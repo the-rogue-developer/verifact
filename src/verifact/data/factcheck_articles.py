@@ -172,6 +172,16 @@ def extract_passage(article: Article, claim: str, config: dict, *, windows: dict
         if wrapper is None:
             raise ArticleRejected("no_article_body")
         scope = wrapper
+    embeds = article.policy.get("unclosed_embed_selector")
+    if embeds:
+        # Factly often leaves its video <figure> unclosed, so html.parser nests
+        # the rest of the article inside it and the related-block filter (which
+        # removes embeds) would delete the article text. Remove only the player
+        # and keep whatever the figure swallowed.
+        for block in scope.select(embeds):
+            for player in block.select(article.policy["embed_player_selector"]):
+                player.decompose()
+            block.unwrap()
     related = 0
     for block in scope.select(config["related_selectors"]):
         if block.parent is not None:

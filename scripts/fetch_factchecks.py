@@ -62,6 +62,11 @@ def main(argv: list[str] | None = None):
     parser.add_argument("--max-pages", type=int, default=5, help="Legacy retrieval mode pages per query")
     parser.add_argument("--prepare-candidates", action="store_true",
                         help="Download and cache article windows without NLI scoring (resumable)")
+    parser.add_argument("--retry-reasons", nargs="+", default=[],
+                        help="With --full: re-fetch saved articles that failed for these reasons (e.g. after a fix)")
+    parser.add_argument("--retry-publishers", nargs="+", default=[], help="Limit --retry-reasons to these publishers")
+    parser.add_argument("--max-retry-rounds", type=int, default=1,
+                        help="A page is retried at most this many times across runs")
     parser.add_argument("--rediscover", action="store_true",
                         help="With --full: query Google again instead of resuming from the saved review manifest")
     parser.add_argument("--out", help="Output file in retrieval mode, output directory otherwise")
@@ -74,6 +79,8 @@ def main(argv: list[str] | None = None):
             if not args.out:
                 parser.error("--queries requires --out pointing to a JSONL file")
             return retrieval_documents(args)
+        if args.retry_reasons and not (args.full and args.retry_publishers):
+            parser.error("--retry-reasons needs --full and --retry-publishers")
         config = load_config(args.config, args.set)
         profile = "full" if args.full else "pilot"
         limit = int(config["collection"][f"{profile}_reviews"])
@@ -96,7 +103,9 @@ def main(argv: list[str] | None = None):
             limit = len(rows)
         report = collect_dataset(config, output, limit, sources=rows, replay=replay,
                                  reviewed_hinglish=args.reviewed_hinglish, profile=profile,
-                                 prepare_candidates=args.prepare_candidates)
+                                 prepare_candidates=args.prepare_candidates,
+                                 retry={"reasons": args.retry_reasons, "publishers": args.retry_publishers,
+                                        "max_rounds": args.max_retry_rounds} if args.retry_reasons else None)
     except (SearchError, FileNotFoundError, ValueError, IncompleteCollection) as exc:
         parser.exit(1, f"{exc}\n")
     if hasattr(sys.stdout, "reconfigure"):

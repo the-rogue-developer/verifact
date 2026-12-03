@@ -102,6 +102,9 @@ articles:
       policy_url: https://fcnapp.mcaindia.in/application/applicationfactly-media-research8527
       body_selectors: ["article .entry-content", ".post-content", ".entry-content", "article"]
       fact_panel_in_blockquote: true
+      # Unclosed video embeds swallow the following paragraphs; keep them, drop only the player.
+      unclosed_embed_selector: "figure.wp-block-embed"
+      embed_player_selector: ".wp-block-embed__wrapper, iframe, figcaption"
     newschecker.in: &newschecker
       policy_url: https://newschecker.in/more-information
       publisher_domain: newschecker.in

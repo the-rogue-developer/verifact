@@ -459,3 +459,79 @@ def test_full_download_resumes_and_retries_only_transient_failures(tmp_path, mon
     assert report["reviews_with_windows"] == 3 and (out / "article_candidates.jsonl").exists()
     assert is_transient("article_http_503") and is_transient("article_http_429")
     assert not is_transient("article_http_404") and not is_transient("robots_denied") and not is_transient(None)
+
+
+def test_retry_refetches_only_selected_failures_and_at_most_once(tmp_path, monkeypatch):
+    from verifact.experiments.factcheck_data import prepare_retry
+
+    monkeypatch.setenv("FACTCHECK_API_KEY", "test-only-credential")
+    settings = config()
+    settings["references"] = reference_fixture(tmp_path)
+    settings["independent_nli"]["enabled"] = True
+    policies = settings["articles"]["publishers"]
+    calls, broken = [], {"f-empty", "f-403"}
+
+    class Fetcher:
+        def fetch(self, url, blocked):
+            name = url.rsplit("/", 1)[-1]
+            calls.append(name)
+            if name in broken:
+                raise ArticleRejected("article_http_403" if name == "f-403" else "no_candidate_windows")
+            host = url.split("/")[2]
+            return Article(url, f"<article><p>{PASSAGE}</p></article>", policies[host])
+
+    rows = [review(name, host=host, claim=f"District registration office {name} closes permanently")
+            for name, host in (("f-empty", "factly.in"), ("f-403", "factly.in"), ("f-ok", "factly.in"),
+                               ("a-empty", "altnews.in"))]
+    broken.add("a-empty")
+    out = tmp_path / "full"
+    run = lambda retry=None: collect_dataset(settings, out, 10, sources=rows, fetcher=Fetcher(),  # noqa: E731
+                                             profile="full", prepare_candidates=True, retry=retry)
+    run()
+    retry = {"reasons": ["no_candidate_windows", "article_http_403"], "publishers": ["factly.in"], "max_rounds": 1}
+
+    calls.clear()
+    broken.discard("f-empty")  # the fix works for this page; the 403 stays
+    report = run(retry)
+    assert sorted(calls) == ["f-403", "f-empty"]  # altnews failure and the good page are kept
+    assert report["retry"]["retried"] == {"no_candidate_windows": 1, "article_http_403": 1}
+    assert report["reviews_with_windows"] == 2
+
+    calls.clear()
+    run(retry)  # f-403 already used its one retry
+    assert calls == []
+
+    progress = out / "article_progress.jsonl"
+    with open(progress, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"identity": "other-old", "id": "x", "outcome": [None, "e", False]}) + "\n")
+        handle.write(json.dumps({"identity": "older", "id": "y", "outcome": [None, "e", False]}) + "\n")
+    try:
+        prepare_retry(progress, "current", retry, {})
+        raise AssertionError("mixed old settings must not be re-stamped")
+    except ValueError:
+        pass
+
+
+def test_unclosed_factly_embed_keeps_the_article_and_other_sites_are_untouched():
+    from verifact.data.factcheck_articles import extract_passage
+
+    settings = load_config(CONFIG)
+    crawl, windows = settings["articles"], settings["independent_nli"]["windows"]
+    # The <figure> is never closed, so html.parser nests the findings inside it.
+    html = ("<h1>Old warehouse fire video falsely linked to a temple</h1><article><div class='entry-content'>"
+            "<figure class='wp-block-embed is-provider-youtube'><div class='wp-block-embed__wrapper'>player</div>"
+            "<p>Fact: The viral video shows a warehouse fire in Ghaziabad in 2024 and is not from a temple in "
+            "Bangladesh, according to a district fire officer and local news reports.</p>"
+            "</div></article>")
+    claim = "The video shows a temple in Bangladesh burning after an attack"
+    factly = extract_passage(Article("https://factly.in/x", html, crawl["publishers"]["factly.in"]), claim, crawl,
+                             windows=windows)
+    assert any("warehouse fire in Ghaziabad" in window["text"] for window in factly["evidence_windows"])
+    assert all("player" not in window["text"] for window in factly["evidence_windows"])
+    # Without the Factly setting the old behaviour stands: the embed and its swallowed text are removed.
+    try:
+        extract_passage(Article("https://www.altnews.in/x", html, crawl["publishers"]["altnews.in"]), claim, crawl,
+                        windows=windows)
+        raise AssertionError("other publishers must keep the previous extraction")
+    except ArticleRejected as exc:
+        assert str(exc) == "no_candidate_windows"

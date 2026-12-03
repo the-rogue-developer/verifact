@@ -359,6 +359,7 @@ def test_unrelated_reasoning_and_generic_main_are_rejected():
 def test_date_quantiles_and_pair_integrity(tmp_path):
     refs = read_references(reference_fixture(tmp_path))
     settings = config()
+    settings["split"]["held_out_publishers"] = ["factly.in"]  # the fixture rows use Factly as the holdout
     rows = [review(f"news-{i}", day=f"2026-06-{i:02d}") for i in range(1, 11)]
     held = review("held", host="factly.in", day="2024-01-01")
     chronological = _date_cutoffs(rows + [held], settings["split"])
@@ -411,3 +412,50 @@ def test_vishvas_scope_excludes_repeated_articles_donations_and_caption_reposts(
     no_title = html.replace("<h1>", "<h2>").replace("</h1>", "</h2>")
     with pytest.raises(ArticleRejected, match="no_article_body"):
         extract_passage(Article(article.url, no_title, article.policy), claim, settings)
+
+
+def test_full_download_resumes_and_retries_only_transient_failures(tmp_path, monkeypatch):
+    from verifact.experiments.factcheck_data import IncompleteCollection, is_transient, load_progress
+
+    monkeypatch.setenv("FACTCHECK_API_KEY", "test-only-credential")
+    settings = config()
+    settings["references"] = reference_fixture(tmp_path)
+    settings["independent_nli"]["enabled"] = True
+    settings["collection"].update(max_transient_retries=0, retry_backoff_seconds=[0])
+    policy = settings["articles"]["publishers"]["altnews.in"]
+    calls = []
+    flaky = {"down"}
+
+    class Fetcher:
+        def fetch(self, url, blocked):
+            calls.append(url.rsplit("/", 1)[-1])
+            if url.endswith("/denied"):
+                raise ArticleRejected("robots_denied")
+            if url.rsplit("/", 1)[-1] in flaky:
+                raise ArticleRejected("fetch_failed")
+            return Article(url, f"<article><p>{PASSAGE}</p></article>", policy)
+
+    rows = [review(name, claim=f"District registration office {name} closes permanently")
+            for name in ("one", "denied", "down", "two")]
+    out = tmp_path / "full"
+    try:
+        collect_dataset(settings, out, 10, sources=rows, fetcher=Fetcher(), profile="full", prepare_candidates=True)
+        raise AssertionError("an interrupted download must not build a dataset")
+    except IncompleteCollection as exc:
+        assert "1 articles failed transiently" in str(exc)
+    assert not (out / "article_candidates.jsonl").exists()
+    # The permanent rejection is remembered; the network failure is not.
+    logged = [json.loads(line) for line in (out / "article_progress.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert sorted(entry["id"] for entry in logged) == ["denied", "one", "two"]
+    assert sorted(load_progress(out / "article_progress.jsonl", logged[0]["identity"])) == ["denied", "one", "two"]
+    with open(out / "article_progress.jsonl", "a", encoding="utf-8") as handle:
+        handle.write('{"torn": ')  # simulate a crash mid-write
+
+    calls.clear()
+    flaky.clear()
+    report = collect_dataset(settings, out, 10, sources=rows, fetcher=Fetcher(), profile="full",
+                             prepare_candidates=True)
+    assert calls == ["down"]
+    assert report["reviews_with_windows"] == 3 and (out / "article_candidates.jsonl").exists()
+    assert is_transient("article_http_503") and is_transient("article_http_429")
+    assert not is_transient("article_http_404") and not is_transient("robots_denied") and not is_transient(None)

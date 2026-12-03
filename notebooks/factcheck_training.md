@@ -64,7 +64,7 @@ The pilot uses the disclosed reuse policies for
 [Vishvas News](https://www.vishvasnews.com/ethics-compliance-framework/),
 [NewsMeter](https://fcnapp.mcaindia.in/application/applicationnewsmeter6b51),
 and [PIB](https://www.pib.gov.in/content/3604_2_CopyrightPolicy.aspx).
-Vishvas News and NewsMeter are enabled for this non-commercial pilot.
+Vishvas News and NewsMeter are enabled for this non-commercial academic project.
 PIB is limited to its own press-release pages. The crawler checks robots.txt
 at runtime, including redirects. BOOM's no-edit republication policy and India
 Today's dataset restrictions leave those profiles disabled unless suitable
@@ -90,7 +90,67 @@ publisher's available reviews by its pilot survival rate:
 ```
 
 The projection is reported with and without the pilot-only publishers
-(Vishvas News, NewsMeter), which the full profile excludes.
+(Vishvas News, NewsMeter). The full collection now includes all four
+publishers, with NewsMeter as the unseen-publisher test.
+
+## Full collection
+
+Settings: contradiction 0.7, entailment 0.9, NewsMeter held out, dev/test
+cut-offs at the 70th and 80th review-date percentiles of the collected
+non-holdout reviews.
+
+### Step 1: discover and download (laptop, resumable)
+
+```powershell
+.\.venv\Scripts\python.exe scripts\fetch_factchecks.py --full --prepare-candidates --out data/processed/factchecks/full
+```
+
+The first run pages through every review of the four publishers in English
+and Hindi (metadata only) and saves `review_manifest.jsonl`. It then
+downloads one article at a time per site, never faster than one request per
+second, and slower when robots.txt sets a Crawl-delay. Every finished article
+is appended to `article_progress.jsonl`. Press Ctrl+C at any time. Running the
+same command again resumes from the saved manifest without new API queries
+and skips finished articles. Network errors, HTTP 429 and 5xx are retried
+after 30 s and 120 s. They are never saved as drops. A site that fails 20
+times in a row is paused. The run then ends with "rerun to resume". When every
+article has an outcome, the command writes `article_candidates.jsonl`.
+
+### Step 2a: NLI scoring on the laptop CPU
+
+```powershell
+.\.venv\Scripts\python.exe scripts\fetch_factchecks.py --full --out data/processed/factchecks/full
+```
+
+Scores are committed to `independent_nli_scores.sqlite` after every batch, so
+an interrupted run continues where it stopped.
+
+### Step 2b: NLI scoring on a Kaggle T4
+
+1. Upload `data/processed/factchecks/full/article_candidates.jsonl` as a
+   **private** Kaggle dataset. It contains publisher text.
+2. In a GPU notebook, check out this branch with the Task 1.2 checkout cell,
+   with `REF = "feature/factcheck-data"`. Install `requirements.txt`, then run:
+
+   ```python
+   run(sys.executable, "scripts/score_factcheck_candidates.py",
+       "--candidates", "/kaggle/input/YOUR-CANDIDATES/article_candidates.jsonl",
+       "--cache", "/kaggle/working/independent_nli_scores.sqlite",
+       "--set", "independent_nli.device=cuda", "independent_nli.batch_size=64")
+   ```
+
+   The same pinned model revision runs in FP32. The cache key holds the model,
+   revision and precision, not the device, so GPU scores are reused locally.
+3. Download `independent_nli_scores.sqlite`, merge it, and finish locally:
+
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\score_factcheck_candidates.py --merge Downloads\independent_nli_scores.sqlite --cache data/processed/factchecks/full/independent_nli_scores.sqlite
+   .\.venv\Scripts\python.exe scripts\fetch_factchecks.py --full --out data/processed/factchecks/full
+   ```
+
+   The local run finds the scores cached. The Kaggle script does not apply
+   the FEVER/X-Fact blocklist, so it scores a superset of corrections. The
+   few pairs it lacks are scored on the CPU.
 
 ## Kaggle after pilot approval
 

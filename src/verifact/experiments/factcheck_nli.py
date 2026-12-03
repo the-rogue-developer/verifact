@@ -111,6 +111,35 @@ def copy_similarity(evidence: str, claim: str) -> float:
     return best
 
 
+def merge_scores(source: Path, target: Path) -> int:
+    """Copy scores computed elsewhere (e.g. on a Kaggle GPU) into the local cache; existing rows win."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(target) as db:
+        db.execute("CREATE TABLE IF NOT EXISTS scores (id TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        before = db.execute("SELECT COUNT(*) FROM scores").fetchone()[0]
+        db.execute("ATTACH DATABASE ? AS incoming", (str(source),))
+        db.execute("INSERT OR IGNORE INTO scores SELECT id, value FROM incoming.scores")
+        db.commit()
+        db.execute("DETACH DATABASE incoming")
+        return db.execute("SELECT COUNT(*) FROM scores").fetchone()[0] - before
+
+
+def candidate_rows(path: Path) -> list[dict]:
+    """Review rows with evidence windows, from article_candidates.jsonl or article_progress.jsonl."""
+    rows = {}
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue  # a torn last line from an interrupted download
+            outcome = entry["outcome"]
+            pair = outcome[2] if len(outcome) == 5 else outcome[0]
+            if pair is not None:
+                rows.setdefault(pair["id"], pair)
+    return list(rows.values())
+
+
 def near_copy(evidence: str, claim: str, threshold: float) -> bool:
     return copy_similarity(evidence, claim) >= threshold
 
@@ -185,6 +214,9 @@ def clean_correction(text: str, settings: dict) -> tuple[str | None, str | None]
     if (words[0] in anaphora or set(words[:settings["early_pronoun_window"]]) & _word_set(settings["pronouns"])
             or _pattern(settings["context_patterns"]).search(text)):
         return None, "context_dependent"
+    problem = missing_context(text, words, settings)
+    if problem:
+        return None, problem
     # Hindi is verb-final, so "... का है" is a complete sentence; a cut-off
     # Hindi sentence ends in a postposition instead (का/की/में/से ...).
     if words[-1] in _word_set(settings["dangling_endings"]):
@@ -199,6 +231,30 @@ def clean_correction(text: str, settings: dict) -> tuple[str | None, str | None]
             any(word.isascii() and len(word) > 3 and word.endswith("ed") for word in words)):
         return None, "no_main_verb"
     return text, None
+
+
+def missing_context(text: str, words: list[str], settings: dict) -> str | None:
+    """Reject referents that only make sense inside the article ("this yatra", "इसी", "the turban").
+
+    "This video" / "यह वीडियो" stays allowed: the viral item is exactly what the
+    claim and the correction are about, so it is not missing context.
+    """
+    # "The video clearly shows that ..." describes what the article saw, not the fact itself.
+    if _pattern(settings["inference_patterns"]).search(text):
+        return "missing_context"
+    media = _word_set(settings["media_nouns"])
+    demonstratives = _word_set(settings["demonstratives"])
+    for index, word in enumerate(words):
+        if word in demonstratives:
+            following = words[index + 1:index + 3]
+            # Allow a short adjective in between: "this viral video", "इस वायरल वीडियो".
+            if not set(following) & media:
+                return "missing_context"
+    if len(words) > 1 and words[0] == "the" and words[1] in _word_set(settings["generic_subjects"]):
+        # "The turban worn by Akhilesh Yadav" names whose turban it is; "The turban was red" does not.
+        if not re.match(r"\s*(?i:the)\s+\S+\s+(?:\S+\s+){0,2}(?:of|by|from)\s+[A-Z]", text):
+            return "missing_context"
+    return None
 
 
 def incomplete_claim(text: str, settings: dict) -> bool:

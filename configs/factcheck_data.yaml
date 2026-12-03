@@ -1,8 +1,14 @@
 collection:
   pilot_reviews: 600
-  full_reviews: 12000
+  full_reviews: 30000  # the API offered 28,725 unique reviews from the four publishers on 2026-12-03
   review_examples: 15
   pilot_workers: 4
+  full_workers: 4  # one thread per publisher; each site is still fetched sequentially
+  full_max_pages: 400  # 100-review pages per publisher × language; no stratum needed more than 80
+  full_page_size: 100
+  max_transient_retries: 2
+  retry_backoff_seconds: [30, 120]
+  max_consecutive_transient_failures: 20  # stop a publisher that keeps failing instead of hammering it
   min_hindi_examples: 5
   support_review_examples: 5
   general_per_true_query: 3
@@ -50,7 +56,7 @@ collection:
 articles:
   user_agent: "VeriFact/1.0 (research dataset pilot)"
   timeout_seconds: 30
-  delay_seconds: 1.5
+  delay_seconds: 1.0  # at most one request per second per site; a robots.txt Crawl-delay overrides when longer
   max_redirects: 5
   max_article_bytes: 3000000
   max_robots_bytes: 524288
@@ -105,11 +111,9 @@ articles:
       policy_url: https://www.vishvasnews.com/ethics-compliance-framework/
       article_scope_class: repeated_article_area
       body_selectors: [".view-full", ".article-detail", ".article-content", ".entry-content", "[itemprop=articleBody]"]
-      pilot_only: true
     newsmeter.in:
       policy_url: https://fcnapp.mcaindia.in/application/applicationnewsmeter6b51
       body_selectors: ["#post-content-wrapper .pasted-from-word-wrapper", "#post-content-wrapper", ".article-body", ".article-body-content", ".story-content", "[itemprop=articleBody]", "article"]
-      pilot_only: true
     pib.gov.in:
       policy_url: https://www.pib.gov.in/content/3604_2_CopyrightPolicy.aspx
       article_path: '(?i)^/pressreleasepage\.aspx$'
@@ -171,7 +175,9 @@ ratings:
 split:
   dev_start: "2025-07-01"
   test_start: "2026-01-01"
-  held_out_publishers: [factly.in]
+  held_out_publishers: [newsmeter.in]  # unseen-publisher test; factly.in has most true-rated reviews
+  # dev_start/test_start above are only a fallback: with proportions set, the cut-offs are the review-date
+  # percentiles (70/10/20 by count) over all collected non-holdout reviews, e.g. 2015–2026 in the full run.
   chronological_proportions: [0.70, 0.10, 0.20]
 balance:
   refutes_share: 0.60
@@ -201,7 +207,7 @@ independent_nli:
   cpu_threads: 6
   batch_size: 24
   max_length: 256  # pairs longer than this are skipped, never truncated
-  contradiction_threshold: 0.80
+  contradiction_threshold: 0.70  # 0.7–0.8 borderline sample was 5/5 good; 0.6–0.7 had 2 bad of 5
   entailment_threshold: 0.90
   near_copy_similarity: 0.84  # claim vs passage for the original (REFUTES) claim and the final output guard
   correction_near_copy_similarity: 0.84  # corrected statement vs its passage; see report correction_near_copy_sweep
@@ -241,6 +247,16 @@ independent_nli:
                 "किया", "किए", "दिया", "दी", "दिए", "लिया", "ली", "कहा", "कही", "बताया", "मिला", "मिली", "रहा",
                 "रही", "रहे", "सकता", "सकती", "सकते", "करता", "करती", "करते", "जाता", "जाती", "जाते",
                 hai, hain, tha, thi]
+    # Referents that need the article: a demonstrative must point at the viral item itself.
+    demonstratives: [this, these, those, such, "यह", "ये", "इस", "इसी", "इन", "उस", "उसी", "उन", "वो", "ऐसा", "ऐसी", "ऐसे"]
+    media_nouns: [video, videos, photo, photos, image, images, picture, pictures, clip, clips, footage, post, posts,
+                  screenshot, audio, message, tweet, letter, graphic, claim, viral,
+                  "वीडियो", "तस्वीर", "तस्वीरें", "फोटो", "पोस्ट", "क्लिप", "फुटेज", "ऑडियो", "मैसेज", "पत्र",
+                  "स्क्रीनशॉट", "दावा", "दावे", "वायरल"]
+    generic_subjects: [incident, event, man, woman, person, girl, boy, child, accused, leader, turban, same, above,
+                       said, latter, former, place, building, area, matter, case]
+    inference_patterns: ['\b(?:clearly|which|this|that) (?:shows?|indicates?|proves?|confirms?|suggests?) that\b',
+                         '\bmakes? it clear\b', 'साफ (?:पता चलता|दिखता|होता) है', 'स्पष्ट (?:होता|है) कि']
   long_hypothesis_topic_terms: 4
   topic_anchors_long: 2
   attributed_repost_prefixes:

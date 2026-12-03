@@ -140,3 +140,20 @@ def discover(config: dict, limit: int, *, pilot: bool = False, publishers: dict 
             active.pop(lane)
         if len(seen) >= limit:
             break
+
+
+def discover_all(config: dict, publishers: dict, languages=("en", "hi")):
+    """Every review of every enabled publisher and language, with no search query (full collection)."""
+    seen = set()
+    for host, policy in publishers.items():
+        if policy.get("disabled_reason"):
+            continue
+        for language in languages:
+            pages = claim_pages("", language, publisher=host, max_pages=config["full_max_pages"],
+                                page_size=config["full_page_size"], timeout_seconds=config["timeout_seconds"],
+                                delay_seconds=config["delay_seconds"])
+            for row in review_records(pages, language):
+                key = (claim_key(row["claim"]), url_key(row["url"]), row["publisher_domain"])
+                if key not in seen:
+                    seen.add(key)
+                    yield {**row, "discovery_lane": "full"}

@@ -5,7 +5,8 @@ from types import SimpleNamespace
 
 from verifact.config import load_config
 from verifact.experiments.factcheck_data import _contrastive_pairs, finalize_train
-from verifact.experiments.factcheck_nli import (IndependentScorer, _corrections, claim_only_baseline, clean_correction,
+from verifact.experiments.factcheck_nli import (IndependentScorer, _corrections, candidate_rows, claim_only_baseline,
+                                                clean_correction, merge_scores,
                                                 copy_similarity_sweep, drop_near_copy_pairs, limit_negation, near_copy,
                                                 incomplete_claim, screen_reviews,
                                                 unsupported_share)
@@ -132,7 +133,8 @@ def test_correction_cleaning_rejects_verdicts_process_reports_and_fragments():
     settings = load_config(CONFIG)["independent_nli"]["corrections"]
     # A trailing verdict clause is removed; the factual part survives.
     assert clean_correction("यह वीडियो बिहार का नहीं है, वायरल दावा गलत", settings) == ("यह वीडियो बिहार का नहीं है", None)
-    assert clean_correction("CM did not say this, deepfake video viral", settings)[0] == "CM did not say this"
+    assert clean_correction("CM Yogi did not announce new elections, deepfake video viral", settings)[0] == (
+        "CM Yogi did not announce new elections")
     assert clean_correction("The viral claim about the minister is false.", settings) == (None, "verdict_statement")
     assert clean_correction("We found the video on a YouTube channel from 2018", settings)[1] == "fact_checker_process"
     assert clean_correction("A keyword search did not yield any credible reports", settings)[1] == "fact_checker_process"
@@ -288,3 +290,37 @@ def test_cut_off_original_claims_are_dropped_before_scoring():
 
     kept, audit, drops = screen_reviews([row], config, NoPairs(), lambda _: False)
     assert not kept and drops == {"incomplete_original_claim": 1}
+
+
+def test_missing_context_referents_are_rejected_but_the_viral_item_is_not():
+    settings = load_config(CONFIG)["independent_nli"]["corrections"]
+    for text in ["राहुल गांधी इसी यात्रा में शामिल होने के लिए बेगूसराय पहुंचे थे।",
+                 "This yatra was organised by the Congress in 2025",
+                 "The video clearly shows that the turban was red",
+                 "The turban was red at the press conference",
+                 "अभी आरबीआई ने ऐसा कोई नोट जारी नहीं किया है।"]:
+        assert clean_correction(text, settings)[1] == "missing_context", text
+    for text in ["यह वीडियो मध्य प्रदेश का है", "This viral video is from Gujarat",
+                 "The turban worn by Akhilesh Yadav was red", "इस वायरल वीडियो का बिहार से कोई संबंध नहीं है"]:
+        assert clean_correction(text, settings)[1] is None, text
+
+
+def test_downloaded_scores_merge_and_candidates_load_from_either_cache(tmp_path):
+    import json
+    import sqlite3
+
+    for name, rows in (("local", [("a", "1")]), ("kaggle", [("a", "9"), ("b", "2")])):
+        with sqlite3.connect(tmp_path / f"{name}.sqlite") as db:
+            db.execute("CREATE TABLE scores (id TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            db.executemany("INSERT INTO scores VALUES (?,?)", rows)
+    assert merge_scores(tmp_path / "kaggle.sqlite", tmp_path / "local.sqlite") == 1
+    with sqlite3.connect(tmp_path / "local.sqlite") as db:
+        assert dict(db.execute("SELECT id, value FROM scores")) == {"a": "1", "b": "2"}
+
+    pair = {"id": "r1", "claim": "c", "evidence_windows": []}
+    (tmp_path / "candidates.jsonl").write_text(json.dumps({"outcome": [0, {}, pair, None, False]}) + "\n" +
+                                               json.dumps({"outcome": [1, {}, None, "robots_denied", False]}) + "\n",
+                                               encoding="utf-8")
+    (tmp_path / "progress.jsonl").write_text(json.dumps({"outcome": [pair, None, False]}) + "\n{\"torn",
+                                             encoding="utf-8")
+    assert candidate_rows(tmp_path / "candidates.jsonl") == candidate_rows(tmp_path / "progress.jsonl") == [pair]

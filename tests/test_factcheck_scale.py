@@ -48,6 +48,8 @@ def test_projection_scales_pilot_rates_and_excludes_pilot_only_publishers():
              "split_rows": {"train": 60, "dev": 10, "test_time": 20, "test_publisher": 6},
              "split_labels": {"train": {"REFUTES": 36, "SUPPORTS": 24}, "dev": {"REFUTES": 10},
                               "test_time": {"REFUTES": 20}, "test_publisher": {"REFUTES": 6}}}
+    config["articles"]["publishers"]["vishvasnews.com"]["pilot_only"] = True  # as in the pilot configuration
+    config["split"]["held_out_publishers"] = ["factly.in"]
     full = project_sizes(available, pilot, config, include_pilot_only=False)
     assert full["publishers"]["vishvasnews.com"]["excluded"] == "pilot_only"
     # newschecker had no pilot reviews and borrows the pooled non-holdout rate 75/200.

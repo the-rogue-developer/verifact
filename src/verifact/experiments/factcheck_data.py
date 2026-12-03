@@ -7,15 +7,17 @@ import json
 import os
 import random
 import sys
+import threading
+import time
 from collections import Counter, defaultdict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from itertools import islice
 from pathlib import Path
 
 from ..data.factcheck_articles import ArticleFetcher, ArticleRejected, extract_passage, publisher_domain, url_key
-from ..data.factchecks import api_key, discover
+from ..data.factchecks import api_key, discover, discover_all
 from ..data.factcheck_reasoning import contains_negation, corrected_title
 from ..io import iter_jsonl, read_jsonl, write_jsonl
 from ..labels import REFUTES, SUPPORTS
@@ -327,6 +329,41 @@ def replay_reviews(directory: Path) -> tuple[list[dict], dict]:
                                  "original_manifest": names == ("review_manifest",)}
 
 
+TRANSIENT_ERRORS = {"fetch_failed", "robots_unavailable", "publisher_paused_after_failures"}
+
+
+class IncompleteCollection(RuntimeError):
+    """Some articles failed for temporary reasons; the run can be resumed."""
+
+
+def is_transient(error: str | None) -> bool:
+    """Network trouble, rate limiting and server errors are retried later instead of being cached as drops."""
+    if not error:
+        return False
+    if error in TRANSIENT_ERRORS:
+        return True
+    code = error.removeprefix("article_http_")
+    return code.isdigit() and (code == "429" or int(code) >= 500)
+
+
+def load_progress(path: Path, identity: str) -> dict:
+    """Per-review results from earlier runs with the same extraction settings; a torn last line is ignored."""
+    done = {}
+    if not path.is_file():
+        return done
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if entry.get("identity") == identity:
+                done[entry["id"]] = entry
+    if done:
+        print(f"Resuming: {len(done)} article results restored from {path}", file=sys.stderr, flush=True)
+    return done
+
+
 def _review_manifest(rows, publishers):
     fields = ("id", "claim", "orig_claim", "lang", "review_language", "title", "rating", "publisher",
               "publisher_domain", "url", "review_date", "source", "discovery_lane")
@@ -351,19 +388,23 @@ def collect_dataset(config: dict, output: Path, limit: int, *, sources=None, fet
     crawl = config["articles"]
     nli_config = config.get("independent_nli", {})
     use_nli = nli_config.get("enabled", False)
-    if prepare_candidates and (profile != "pilot" or not use_nli):
-        raise ValueError("Candidate preparation requires a pilot with independent NLI enabled")
+    if prepare_candidates and not use_nli:
+        raise ValueError("Candidate preparation requires independent NLI to be enabled")
     publishers = crawl["publishers"]
     collection = config["collection"]
     pilot = profile == "pilot"
-    source = sources if sources is not None else discover(collection, limit, pilot=pilot, publishers=publishers)
+    if sources is not None:
+        source = sources
+    elif pilot:
+        source = discover(collection, limit, pilot=pilot, publishers=publishers)
+    else:
+        source = discover_all(collection, publishers)
     reviews = list(islice(source, limit))
     if key and any(key in value for row in reviews for value in row.values() if isinstance(value, str)):
         raise ValueError("A source field contains the API credential")
     files = {}
-    if pilot:
-        files["review_manifest"] = _file(output / "review_manifest.jsonl",
-                                         list(_review_manifest(reviews, publishers)))
+    # The manifest is the restart point: a resumed run reads it instead of querying Google again.
+    files["review_manifest"] = _file(output / "review_manifest.jsonl", list(_review_manifest(reviews, publishers)))
 
     accepted = []
     drops, xfact_domains, rating_seen, overlap_counts = Counter(), Counter(), Counter(), Counter()
@@ -416,41 +457,99 @@ def collect_dataset(config: dict, output: Path, limit: int, *, sources=None, fet
             drops[str(exc)] += 1
             drops_by_publisher[publisher][str(exc)] += 1
 
+    def fetch_review(client, row, publisher):
+        """Return (pair, error, failed_during_extraction) for one review article."""
+        extraction = False
+        try:
+            article = client.fetch(row["url"], references.xfact_urls)
+            final_domain = publisher_domain(article.url)
+            if article.policy.get("publisher_domain", final_domain) != publisher:
+                raise ArticleRejected("publisher_changed_on_redirect")
+            extraction = True
+            passage = extract_passage(article, row["claim"], crawl,
+                                      windows=nli_config["windows"] if use_nli else None)
+            extraction = False
+            if compare_article(passage, references.xfact_urls):
+                raise ArticleRejected("xfact_article_overlap")
+            if canonical := passage.get("canonical_article_url"):
+                domain = publisher_domain(canonical)
+                if (publishers.get(domain) or {}).get("publisher_domain", domain) != publisher:
+                    raise ArticleRejected("article_canonical_publisher_mismatch")
+            if key and key in json.dumps(passage, ensure_ascii=False):
+                raise ArticleRejected("unexpected_credential_in_source")
+            return ({**row, **passage, "evidence_url": article.url,
+                     "publisher_policy_url": article.policy["policy_url"]}, None, False)
+        except ArticleRejected as exc:
+            return None, str(exc), extraction
+
+    progress_path = output / "article_progress.jsonl"
+    use_cache = use_nli
+    # Per-review results survive interruption. The key leaves out politeness
+    # settings (delays, timeouts), which do not change what is extracted.
+    extraction_identity = job_identity({
+        "articles": {name: value for name, value in crawl.items()
+                     if name not in {"delay_seconds", "timeout_seconds", "user_agent"}},
+        "windows": nli_config.get("windows"), "languages": lang_reviews, "references": references.hashes,
+        "exclude_xfact_publisher_domains": collection["exclude_xfact_publisher_domains"],
+        "ratings": config["ratings"],
+        "extractors": [fingerprint_path(Path(__file__).parents[1] / "data" / name)["sha256"]
+                       for name in ("factcheck_articles.py", "factcheck_reasoning.py")]})
+    done = load_progress(progress_path, extraction_identity) if use_cache else {}
+    progress_lock = threading.Lock()
+    transient = Counter()
+    stop = threading.Event()
+
     def process_publisher(job):
         publisher, items = job
         # Schedule each publisher on a single worker to keep per-site crawl limits.
         client = fetcher if fetcher is not None else ArticleFetcher(crawl, pilot=pilot)
-        outcomes = []
+        backoff = collection.get("retry_backoff_seconds", [30, 120])
+        outcomes, fetched, failures_in_a_row, started = [], 0, 0, time.monotonic()
+        pending = sum(row["id"] not in done for _, row in items)
         for position, row in items:
-            extraction = False
-            try:
-                article = client.fetch(row["url"], references.xfact_urls)
-                final_domain = publisher_domain(article.url)
-                if article.policy.get("publisher_domain", final_domain) != publisher:
-                    raise ArticleRejected("publisher_changed_on_redirect")
-                extraction = True
-                passage = extract_passage(article, row["claim"], crawl,
-                                          windows=nli_config["windows"] if use_nli else None)
-                extraction = False
-                if compare_article(passage, references.xfact_urls):
-                    raise ArticleRejected("xfact_article_overlap")
-                if canonical := passage.get("canonical_article_url"):
-                    domain = publisher_domain(canonical)
-                    if (publishers.get(domain) or {}).get("publisher_domain", domain) != publisher:
-                        raise ArticleRejected("article_canonical_publisher_mismatch")
-                if key and key in json.dumps(passage, ensure_ascii=False):
-                    raise ArticleRejected("unexpected_credential_in_source")
-                outcomes.append((position, row, {**row, **passage, "evidence_url": article.url,
-                                                   "publisher_policy_url": article.policy["policy_url"]}, None, False))
-            except ArticleRejected as exc:
-                outcomes.append((position, row, None, str(exc), extraction))
-            if len(outcomes) % collection["progress_every"] == 0:
-                print(f"{publisher}: processed {len(outcomes)}/{len(items)} articles", file=sys.stderr, flush=True)
+            if stop.is_set():
+                break
+            saved = done.get(row["id"])
+            if saved and saved["row"] == fingerprint_rows([row]):
+                outcomes.append((position, row, *saved["outcome"]))
+                continue
+            if failures_in_a_row >= collection.get("max_consecutive_transient_failures", 20):
+                outcomes.append((position, row, None, "publisher_paused_after_failures", False))
+                transient[publisher] += 1
+                continue
+            for attempt in range(collection.get("max_transient_retries", 2) + 1):
+                pair, error, extraction = fetch_review(client, row, publisher)
+                if not is_transient(error) or attempt == collection.get("max_transient_retries", 2):
+                    break
+                # Back off before retrying, and forget a robots.txt that failed to load.
+                time.sleep(backoff[min(attempt, len(backoff) - 1)])
+                robots = getattr(client, "robots", {})
+                for origin in [origin for origin, rules in robots.items() if rules is None]:
+                    del robots[origin]
+            fetched += 1
+            outcomes.append((position, row, pair, error, extraction))
+            if is_transient(error):
+                transient[publisher] += 1
+                failures_in_a_row += 1
+                if failures_in_a_row == collection.get("max_consecutive_transient_failures", 20):
+                    print(f"{publisher}: {failures_in_a_row} failures in a row; pausing this publisher. "
+                          "Rerun later to resume.", file=sys.stderr, flush=True)
+            else:
+                failures_in_a_row = 0
+                if use_cache:
+                    entry = {"identity": extraction_identity, "id": row["id"], "row": fingerprint_rows([row]),
+                             "outcome": [pair, error, extraction]}
+                    with progress_lock, open(progress_path, "a", encoding="utf-8") as handle:
+                        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            if fetched % collection["progress_every"] == 0:
+                rate = (time.monotonic() - started) / fetched
+                print(f"{publisher}: fetched {fetched}/{pending} new articles "
+                      f"({len(items) - pending} restored), ~{rate * (pending - fetched) / 60:.0f} min left",
+                      file=sys.stderr, flush=True)
         return outcomes
 
     cache_path = output / "article_candidates.jsonl"
     cache_manifest = output / "article_candidates_manifest.json"
-    use_cache = use_nli and pilot and fetcher is None
     identity = job_identity({"reviews": fingerprint_rows(reviews), "articles": crawl,
                              "windows": nli_config.get("windows"),
                              "languages": lang_reviews, "references": references.hashes,
@@ -464,17 +563,28 @@ def collect_dataset(config: dict, output: Path, limit: int, *, sources=None, fet
         resolved = [entry["outcome"] for entry in iter_jsonl(cache_path)]
         print(f"Restored {len(resolved)} cached article outcomes", file=sys.stderr, flush=True)
     else:
-        workers = collection["pilot_workers"] if pilot and fetcher is None else 1
-        if workers > 1 and len(jobs) > 1:
-            with ThreadPoolExecutor(max_workers=workers) as pool:
-                resolved = [item for outcomes in pool.map(process_publisher, jobs.items()) for item in outcomes]
-        else:
-            resolved = [item for job in jobs.items() for item in process_publisher(job)]
+        workers = collection["pilot_workers" if pilot else "full_workers"] if fetcher is None else 1
+        pool = ThreadPoolExecutor(max_workers=max(1, min(workers, len(jobs))))
+        futures = [pool.submit(process_publisher, job) for job in jobs.items()]
+        try:
+            # Poll so that Ctrl+C reaches the main thread on Windows too.
+            while wait(futures, timeout=1).not_done:
+                pass
+            resolved = [item for future in futures for item in future.result()]
+        except KeyboardInterrupt:
+            stop.set()
+            pool.shutdown(wait=True, cancel_futures=True)
+            raise IncompleteCollection("Interrupted; finished articles are saved. Rerun the same command to resume.")                 from None
+        pool.shutdown()
+        if transient:
+            # Do not build a dataset with holes: transient failures are retried on the next run.
+            raise IncompleteCollection(f"{sum(transient.values())} articles failed transiently "
+                                       f"({dict(transient)}); rerun the same command to resume.")
         if use_cache:
             file = _file(cache_path, [{"outcome": item} for item in resolved])
             write_metadata(cache_manifest, {**file, "identity": identity})
     if prepare_candidates:
-        return {"profile": "pilot", "reviews_seen": len(reviews), "article_outcomes": len(resolved),
+        return {"profile": profile, "reviews_seen": len(reviews), "article_outcomes": len(resolved),
                 "reviews_with_windows": sum(item[2] is not None for item in resolved),
                 "candidate_cache": str(cache_path)}
     screened = {}

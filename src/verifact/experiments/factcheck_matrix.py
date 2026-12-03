@@ -32,6 +32,7 @@ TWO_WAY = tuple(name for name, (two_way, _) in EVALUATIONS.items() if two_way)
 # The headline numbers: X-Fact 2-way quality, and how many X-Fact Hindi
 # (all REFUTES) claims are caught, the "Hindi means false" failure Stage 3 targets.
 PRIMARY = (("xfact_test", "macro_f1"), ("xfact_hindi", "refutes_recall"))
+XFACT = ("xfact_test", "xfact_ood", "xfact_hindi")
 
 
 def _read(path: Path) -> dict:
@@ -60,7 +61,7 @@ def text_diagnostics(train: list[dict], evaluation: dict, settings: dict) -> tup
                      for row in rows] if name in TWO_WAY else rows for name, rows in evaluation.items()}
     tests = {name: tagged[name] for name in TWO_WAY}
     baselines = {"claim_only": claim_only_baseline({"train": train, **tests}, settings["claim_only"], TWO_WAY),
-                 "overlap_only": overlap_only_baseline(train, tests, stopwords)}
+                 "overlap_only": overlap_only_baseline(train, tests, stopwords, settings.get("shuffle_seed"))}
     return tagged, baselines
 
 
@@ -180,6 +181,10 @@ def evaluate(model: Path, target: Path, paths: dict, config: dict) -> dict:
                         for metric in ("precision", "recall"):
                             scalars[f"{label}/{metric}"] = metrics["per_class"][label][metric]
                 scalars["changed_evidence_rows"] = metrics["changed_evidence_rows"]
+                if two_way:
+                    # A model that learnt "rumour-style claim -> REFUTES" over-predicts REFUTES.
+                    scalars["predicted_refutes_rate"] = metrics["prediction_counts"].get(REFUTES, 0) / metrics["n"]
+                    scalars["gold_refutes_rate"] = sum(row["label"] == REFUTES for row in rows) / len(rows)
                 for bucket, values in sorted(metrics.get("by_bucket", {}).items()):
                     scalars[f"overlap_{bucket}/n"] = values["n"]
                     scalars[f"overlap_{bucket}/accuracy"] = values["accuracy"]
@@ -199,7 +204,113 @@ def _describe(values):
     return f"{mean:.4f} ± {statistics.stdev(values):.4f}" if len(values) > 1 else f"{mean:.4f}"
 
 
-def render_report(results: dict, baselines: dict | None = None) -> str:
+def _mean(values):
+    return statistics.mean(values) if values else None
+
+
+def xfact_section(results: dict, baselines: dict | None, check: dict) -> list[str]:
+    """Per-label recall, REFUTES rates and shuffled evidence on X-Fact, and the "is the gain real?" check.
+
+    Claims alone separate fact-check labels well (headline-style corrections
+    vs rumour-style claims), so a model can raise X-Fact Hindi REFUTES recall
+    by predicting REFUTES for anything rumour-like. A real gain needs three
+    things: REFUTES recall up, SUPPORTS recall not collapsing, and shuffled
+    evidence scoring clearly worse than the real evidence.
+    """
+    seeds = list(results.values())
+
+    def model(arm, name, variant, metric):
+        return [scores[arm][name][variant][metric] for scores in seeds]
+
+    def cell(values):
+        return _describe(values) if values else "n/a"
+
+    lines = ["", "### X-Fact: per-label recall, REFUTES rate and shuffled evidence", "",
+             "Gold REFUTES rate is in the header. On X-Fact Hindi (all REFUTES) SUPPORTS recall does not exist "
+             "and REFUTES recall replaces macro-F1. The claim-only baseline ignores evidence, so shuffling cannot "
+             "change it.", ""]
+    for name in XFACT:
+        if name not in seeds[0]["baseline"]:
+            continue
+        hindi = name == "xfact_hindi"
+        main = "refutes_recall" if hindi else "macro_f1"
+        gold = seeds[0]["baseline"][name]["original"]["gold_refutes_rate"]
+        lines += [f"**{name}** (gold REFUTES rate {gold:.4f})", "",
+                  f"| Model | SUPPORTS recall | REFUTES recall | Predicted REFUTES rate | {main} real | {main} shuffled |",
+                  "|---|---:|---:|---:|---:|---:|"]
+        for label, key in (("Claim-only", "claim_only"), ("Overlap-only", "overlap_only")):
+            scores = (baselines or {}).get(key, {}).get(name)
+            if not scores or "recall" not in scores:
+                continue
+            real = scores["recall"][REFUTES] if hindi else scores["macro_f1"]
+            shuffled = scores.get("shuffled_evidence")
+            shuffled = ((shuffled["recall"][REFUTES] if hindi else shuffled["macro_f1"]) if shuffled
+                        else None)
+            supports = scores["recall"].get(SUPPORTS)
+            lines.append(f"| {label} | {'n/a' if supports is None else f'{supports:.4f}'} | "
+                         f"{scores['recall'][REFUTES]:.4f} | {scores['predicted_refutes_rate']:.4f} | {real:.4f} | "
+                         + ("same (ignores evidence)" if key == "claim_only" else
+                            "n/a" if shuffled is None else f"{shuffled:.4f}") + " |")
+        for label, arm in (("Task 1.2 Hindi", "baseline"), ("Stage 3", "factcheck"), ("FEVER control", "control")):
+            refutes = model(arm, name, "original", "refutes_recall" if hindi else f"{REFUTES}/recall")
+            supports = [] if hindi else model(arm, name, "original", f"{SUPPORTS}/recall")
+            lines.append(f"| {label} | {cell(supports)} | {cell(refutes)} | "
+                         f"{cell(model(arm, name, 'original', 'predicted_refutes_rate'))} | "
+                         f"{cell(model(arm, name, 'original', main))} | "
+                         f"{cell(model(arm, name, 'shuffled_evidence', main))} |")
+        lines.append("")
+
+    max_drop, min_shuffle = check["max_supports_recall_drop"], check["min_shuffle_macro_f1_drop"]
+    lines += ["### Is the X-Fact gain real?", "",
+              f"Stage 3 vs Task 1.2 Hindi, paired by seed. PASS needs: REFUTES recall up; SUPPORTS recall down by "
+              f"at most {max_drop:.2f}; Stage 3 macro-F1 with shuffled evidence at least {min_shuffle:.2f} below "
+              "real evidence. X-Fact Hindi has no SUPPORTS and its shuffled evidence still comes from debunks, so "
+              "its gain counts as real only if X-Fact test passes all three checks.", "",
+              "| Check | " + " | ".join(name for name in XFACT if name in seeds[0]["baseline"]) + " |",
+              "|---|" + "---:|" * sum(name in seeds[0]["baseline"] for name in XFACT)]
+    verdicts = {}
+
+    def judge(values, passed):
+        return f"{'PASS' if passed else 'FAIL'} ({_describe(values)})"
+
+    rows = {"REFUTES recall up": {}, "SUPPORTS recall not collapsing": {}, "Shuffled evidence clearly worse": {},
+            "REFUTES recall vs claim-only baseline (context, not judged)": {}}
+    for name in XFACT:
+        if name not in seeds[0]["baseline"]:
+            continue
+        hindi = name == "xfact_hindi"
+        key = "refutes_recall" if hindi else f"{REFUTES}/recall"
+        gain = [a - b for a, b in zip(model("factcheck", name, "original", key), model("baseline", name, "original", key))]
+        results_for = [bool(gain) and _mean(gain) > 0]
+        rows["REFUTES recall up"][name] = judge(gain, results_for[0])
+        if hindi:
+            rows["SUPPORTS recall not collapsing"][name] = "n/a (no SUPPORTS)"
+            rows["Shuffled evidence clearly worse"][name] = "reported above, not judged"
+        else:
+            change = [a - b for a, b in zip(model("factcheck", name, "original", f"{SUPPORTS}/recall"),
+                                            model("baseline", name, "original", f"{SUPPORTS}/recall"))]
+            drop = [a - b for a, b in zip(model("factcheck", name, "original", "macro_f1"),
+                                          model("factcheck", name, "shuffled_evidence", "macro_f1"))]
+            results_for += [_mean(change) >= -max_drop, _mean(drop) >= min_shuffle]
+            rows["SUPPORTS recall not collapsing"][name] = judge(change, results_for[1])
+            rows["Shuffled evidence clearly worse"][name] = judge(drop, results_for[2])
+        verdicts[name] = all(results_for)
+        # Claims alone already reach high X-Fact REFUTES recall, so this shows
+        # how much of the Stage 3 recall the claim text could explain.
+        claim_only = ((baselines or {}).get("claim_only", {}).get(name) or {}).get("recall", {}).get(REFUTES)
+        rows["REFUTES recall vs claim-only baseline (context, not judged)"][name] = (
+            "n/a" if claim_only is None else
+            _describe([value - claim_only for value in model("factcheck", name, "original", key)]))
+    for check_name, cells in rows.items():
+        lines.append(f"| {check_name} | " + " | ".join(cells.values()) + " |")
+    if "xfact_hindi" in verdicts and "xfact_test" in verdicts:
+        verdicts["xfact_hindi"] = verdicts["xfact_hindi"] and verdicts["xfact_test"]
+    lines += ["", "Verdict: " + "; ".join(f"{name} gain {'real' if ok else 'NOT shown to be real'}"
+                                          for name, ok in verdicts.items()) + "."]
+    return lines
+
+
+def render_report(results: dict, baselines: dict | None = None, check: dict | None = None) -> str:
     completed = ", ".join(str(seed) for seed in results)
     lines = ["## Stage 3 matched continuations", "", f"Completed seeds: {completed}.", "",
              "Values are mean ± sample standard deviation. Differences are paired by seed.", ""]
@@ -216,6 +327,8 @@ def render_report(results: dict, baselines: dict | None = None) -> str:
         first = next(iter(results.values()))["baseline"]
         lines += ["### Primary metrics", "", *header]
         lines += [row(name, "original", metric) for name, metric in PRIMARY if name in first]
+        if check:
+            lines += xfact_section(results, baselines, check)
         if baselines:
             lines += ["", "### Gain over text-only baselines", "",
                       "Both baselines are trained on the fact-check train split. The claim-only model never sees "
@@ -282,7 +395,8 @@ def run_matrix(config: dict, data: dict, seeds: list[int], publish: Callable[[],
         summary = run_root / "summary.json"
         if not summary.is_file() or len(_read(summary)["seeds"]) <= len(results):
             baselines = data.get("text_only_baselines")
-            (run_root / "RESULTS.md").write_text(render_report(results, baselines), encoding="utf-8")
+            (run_root / "RESULTS.md").write_text(render_report(results, baselines, matrix.get("gain_check")),
+                                                 encoding="utf-8")
             write_metadata(summary, {"seeds": results, "text_only_baselines": baselines})
         if publish:
             publish()

@@ -512,10 +512,16 @@ def _baseline_scores(labels: list[str], predictions) -> dict:
     predictions = list(predictions)
     accuracy = sum(label == guess for label, guess in zip(labels, predictions, strict=True)) / len(labels)
     majority = max(Counter(labels).values()) / len(labels)
+    gold = Counter(labels)
+    hits = Counter(label for label, guess in zip(labels, predictions) if label == guess)
     return {"n": len(labels), "accuracy": accuracy, "majority_rate": majority,
             "accuracy_minus_majority": accuracy - majority,
             "macro_f1": f1_score(labels, predictions, labels=[SUPPORTS, REFUTES], average="macro", zero_division=0),
-            "predicted_supports_share": sum(guess == SUPPORTS for guess in predictions) / len(labels)}
+            # Recall only for labels present in gold (X-Fact Hindi has no SUPPORTS).
+            "recall": {label: hits[label] / gold[label] for label in (SUPPORTS, REFUTES) if gold[label]},
+            "predicted_supports_share": sum(guess == SUPPORTS for guess in predictions) / len(labels),
+            "predicted_refutes_rate": sum(guess == REFUTES for guess in predictions) / len(labels),
+            "gold_refutes_rate": gold[REFUTES] / len(labels)}
 
 
 def claim_only_baseline(splits: dict, settings: dict, names: tuple[str, ...] = ("test_time", "test_publisher")) -> dict:
@@ -636,16 +642,28 @@ def match_overlap(rows: list[dict], stopwords: set[str], edges: list[float], ref
                     "single_label_groups": single_label}
 
 
-def overlap_only_baseline(train: list[dict], tests: dict, stopwords: set[str]) -> dict:
-    """Logistic regression on overlap features alone, scored against the majority rate."""
+def overlap_only_baseline(train: list[dict], tests: dict, stopwords: set[str], shuffle_seed: int | None = None) -> dict:
+    """Logistic regression on overlap features alone, scored against the majority rate.
+
+    With shuffle_seed, each test set is also scored with evidence shuffled the
+    same way as in the Stage 3 evidence-shuffle check.
+    """
     from sklearn.linear_model import LogisticRegression
+
+    from ..eval.evidence_diagnostics import shuffled_evidence
 
     if len({row["label"] for row in train}) != 2:
         return {"status": "insufficient_train_labels"}
     model = LogisticRegression(max_iter=1000).fit([overlap_features(row, stopwords) for row in train],
                                                    [row["label"] for row in train])
     report = {"train_n": len(train), "features": ["claim_coverage", "jaccard", "copy_similarity"]}
+    def score(rows):
+        return _baseline_scores([row["label"] for row in rows],
+                                model.predict([overlap_features(row, stopwords) for row in rows]))
+
     for name, rows in tests.items():
-        report[name] = _baseline_scores([row["label"] for row in rows], model.predict(
-            [overlap_features(row, stopwords) for row in rows])) if rows else {"n": 0}
+        report[name] = score(rows) if rows else {"n": 0}
+        if rows and shuffle_seed is not None:
+            shuffled = [{**row, "evidence": text} for row, text in zip(rows, shuffled_evidence(rows, shuffle_seed))]
+            report[name]["shuffled_evidence"] = score(shuffled)
     return report

@@ -92,6 +92,8 @@ def test_matrix_trains_two_matched_arms_from_same_tiny_parent(tmp_path, tiny_nli
     assert "paired by seed" in report
     assert report.index("xfact_test / original / macro_f1") < report.index("### All metrics")
     assert "| test_time / accuracy | 0.5000 | 0.5000 | 0.5000 |" in report
+    assert "### Is the X-Fact gain real?" in report and "Verdict:" in report
+    assert "predicted_refutes_rate" in results[42]["factcheck"]["xfact_hindi"]["original"]
     bucketed = results[42]["factcheck"]["test_time"]["original"]
     assert bucketed["overlap_low/n"] == 1 and bucketed["overlap_high/n"] == 1
     assert "overlap_low/n" not in results[42]["factcheck"]["test_publisher"]["original"]
@@ -136,3 +138,57 @@ def test_text_diagnostics_tag_two_way_rows_and_score_both_baselines():
     assert baselines["overlap_only"]["test_time"]["accuracy"] == 1.0
     with pytest.raises(ValueError, match="one more name"):
         factcheck_matrix.text_diagnostics(train, evaluation, {**settings, "names": ["low", "high"]})
+
+
+def _arm(refutes, supports, f1, shuffled_f1, hindi_refutes):
+    def two_way(gold_rate):
+        original = {"accuracy": f1, "macro_f1": f1, f"{SUPPORTS}/recall": supports, f"{REFUTES}/recall": refutes,
+                    "predicted_refutes_rate": 0.5, "gold_refutes_rate": gold_rate}
+        return {"original": original, "shuffled_evidence": {**original, "macro_f1": shuffled_f1}}
+
+    hindi = {"refutes_recall": hindi_refutes, "predicted_refutes_rate": hindi_refutes, "gold_refutes_rate": 1.0}
+    return {"xfact_test": two_way(0.6), "xfact_ood": two_way(0.5),
+            "xfact_hindi": {"original": hindi, "shuffled_evidence": hindi}}
+
+
+def _seeds(stage3):
+    task12 = _arm(0.50, 0.60, 0.55, 0.45, 0.30)
+    return {seed: {"baseline": task12, "factcheck": stage3, "control": task12} for seed in (42, 13)}
+
+
+CHECK = {"max_supports_recall_drop": 0.05, "min_shuffle_macro_f1_drop": 0.05}
+
+
+def test_xfact_check_passes_a_gain_that_uses_the_evidence():
+    report = factcheck_matrix.render_report(_seeds(_arm(0.62, 0.58, 0.62, 0.48, 0.55)), None, CHECK)
+    assert "| REFUTES recall up | PASS (0.1200 ± 0.0000) | PASS (0.1200 ± 0.0000) | PASS (0.2500 ± 0.0000) |" in report
+    assert "Verdict: xfact_test gain real; xfact_ood gain real; xfact_hindi gain real." in report
+    assert report.index("### Is the X-Fact gain real?") < report.index("### All metrics")
+
+
+def test_xfact_check_rejects_rumour_style_refutes_shortcut():
+    # REFUTES recall rises, but SUPPORTS recall collapses and shuffled evidence scores just as well.
+    report = factcheck_matrix.render_report(_seeds(_arm(0.90, 0.20, 0.56, 0.55, 0.85)), None, CHECK)
+    assert "| SUPPORTS recall not collapsing | FAIL (-0.4000 ± 0.0000)" in report
+    assert "| Shuffled evidence clearly worse | FAIL (0.0100 ± 0.0000)" in report
+    # Hindi REFUTES recall went up, but it cannot count as real while X-Fact test fails.
+    assert "xfact_hindi gain NOT shown to be real" in report
+
+
+def test_xfact_section_lists_both_baselines_with_recall_and_shuffle():
+    from verifact.experiments.factcheck_nli import _baseline_scores
+
+    scores = _baseline_scores([SUPPORTS, REFUTES, REFUTES, REFUTES], [REFUTES, REFUTES, REFUTES, SUPPORTS])
+    assert scores["recall"] == {SUPPORTS: 0.0, REFUTES: 2 / 3}
+    assert (scores["predicted_refutes_rate"], scores["gold_refutes_rate"]) == (0.75, 0.75)
+    hindi = _baseline_scores([REFUTES, REFUTES], [REFUTES, SUPPORTS])
+    assert hindi["recall"] == {REFUTES: 0.5}
+    baselines = {"claim_only": {name: scores for name in ("xfact_test", "xfact_ood")} | {"xfact_hindi": hindi},
+                 "overlap_only": {name: {**scores, "shuffled_evidence": scores} for name in ("xfact_test", "xfact_ood")}
+                 | {"xfact_hindi": {**hindi, "shuffled_evidence": hindi}}}
+    report = factcheck_matrix.render_report(_seeds(_arm(0.62, 0.58, 0.62, 0.48, 0.55)), baselines, CHECK)
+    assert "| Claim-only | 0.0000 | 0.6667 | 0.7500 |" in report and "same (ignores evidence)" in report
+    assert "| Claim-only | n/a | 0.5000 |" in report  # X-Fact Hindi: no SUPPORTS
+    assert "| Overlap-only | 0.0000 | 0.6667 | 0.7500 |" in report
+    # Stage 3 Hindi REFUTES recall 0.55 vs the claim-only baseline's 0.50.
+    assert "| REFUTES recall vs claim-only baseline (context, not judged) | -0.0467 ± 0.0000 | -0.0467 ± 0.0000 | 0.0500 ± 0.0000 |" in report

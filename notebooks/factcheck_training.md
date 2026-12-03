@@ -273,6 +273,37 @@ Every two-way set also reports:
 - **Verdict-word masking and evidence shuffling:** these were already part
   of the Stage 3 evaluation.
 
+### Is the X-Fact gain real?
+
+Claims alone separate fact-check labels well (claim-only macro-F1 0.778 on
+test_time): headline-style corrections look different from rumour-style
+claims. A model can therefore raise X-Fact Hindi REFUTES recall by
+predicting REFUTES for anything that looks like a rumour.
+
+The claim-only baseline trained on our train split shows this before any
+training: on X-Fact Hindi it reaches REFUTES recall 0.745 without seeing
+evidence (Task 1.2 Hindi: 0.027). On X-Fact test it predicts REFUTES for
+80% of rows (gold 58.5%), with SUPPORTS recall 0.169. These numbers are in
+`full/xfact_text_only_baselines.json`.
+
+For X-Fact test, OOD and Hindi, `RESULTS.md` therefore shows these columns
+for both baselines and all three models:
+- SUPPORTS recall and REFUTES recall
+- predicted vs gold REFUTES rate
+- real vs shuffled-evidence score
+
+The check compares Stage 3 with Task 1.2 Hindi, paired by seed, with
+thresholds in `matrix.gain_check`. A gain is real only if all three hold:
+1. REFUTES recall goes up.
+2. SUPPORTS recall falls by at most 0.05.
+3. Macro-F1 with shuffled evidence is at least 0.05 below macro-F1 with the
+   real evidence.
+
+X-Fact Hindi has no SUPPORTS, and its shuffled evidence is still debunking
+text. So its gain counts as real only if X-Fact test passes all three
+checks. A context row shows Stage 3 REFUTES recall minus the claim-only
+baseline's.
+
 ## Kaggle after pilot approval
 
 1. Attach the private inputs for the approved full collection, including

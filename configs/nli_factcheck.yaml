@@ -36,6 +36,12 @@ matrix:
   overlap_buckets:
     edges: [0.5, 0.8]
     names: [low, mid, high]
+  # "Is the X-Fact gain real?" (Stage 3 vs Task 1.2 Hindi, mean over seeds):
+  # REFUTES recall must rise, SUPPORTS recall may fall by at most this much,
+  # and shuffled evidence must cost at least this much macro-F1.
+  gain_check:
+    max_supports_recall_drop: 0.05
+    min_shuffle_macro_f1_drop: 0.05
   diagnostic:
     shuffle_seed: 42
     fallback_mask_token: "[MASK]"

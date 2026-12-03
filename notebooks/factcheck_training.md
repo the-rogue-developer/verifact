@@ -146,7 +146,7 @@ os.environ["CUDA_VISIBLE_DEVICES"] = "0"  # one T4; set before torch initialises
 from pathlib import Path
 
 REPO = Path("/kaggle/working/verifact")
-REF = "64bda30d5e1eb64cc1170b0f56cd2de8b3f8a4b3"  # pinned scoring code
+REF = "4e026912c1877d0554f19e5903f103dae41576f0"  # pinned scoring code
 CANDIDATES = Path("/kaggle/input/verifact-factcheck-candidates/article_candidates.jsonl")
 CACHE = Path("/kaggle/working/independent_nli_scores.sqlite")
 LOG = Path("/kaggle/working/scoring.log")

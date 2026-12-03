@@ -127,30 +127,93 @@ an interrupted run continues where it stopped.
 
 ### Step 2b: NLI scoring on a Kaggle T4
 
-1. Upload `data/processed/factchecks/full/article_candidates.jsonl` as a
-   **private** Kaggle dataset. It contains publisher text.
-2. In a GPU notebook, check out this branch with the Task 1.2 checkout cell,
-   with `REF = "feature/factcheck-data"`. Install `requirements.txt`, then run:
+The candidate file holds publisher text, so the Kaggle dataset must stay
+**private**. Its folder is `data/processed/factchecks/full/kaggle-candidates/`
+with `article_candidates.jsonl` and `dataset-metadata.json`. Create it once
+with `kaggle datasets create -p <folder>`, which is private unless `--public`
+is passed.
 
-   ```python
-   run(sys.executable, "scripts/score_factcheck_candidates.py",
-       "--candidates", "/kaggle/input/YOUR-CANDIDATES/article_candidates.jsonl",
-       "--cache", "/kaggle/working/independent_nli_scores.sqlite",
-       "--set", "independent_nli.device=cuda", "independent_nli.batch_size=64")
-   ```
+Notebook settings: GPU T4 (the cell below exposes one device), Internet on
+for the GitHub checkout and the Hugging Face model download. Attach the
+private candidates dataset. No secrets are needed, because the scores are
+downloaded from the notebook output.
 
-   The same pinned model revision runs in FP32. The cache key holds the model,
-   revision and precision, not the device, so GPU scores are reused locally.
-3. Download `independent_nli_scores.sqlite`, merge it, and finish locally:
+#### F1. Paths and pinned commit
 
-   ```powershell
-   .\.venv\Scripts\python.exe scripts\score_factcheck_candidates.py --merge Downloads\independent_nli_scores.sqlite --cache data/processed/factchecks/full/independent_nli_scores.sqlite
-   .\.venv\Scripts\python.exe scripts\fetch_factchecks.py --full --out data/processed/factchecks/full
-   ```
+```python
+import os
+os.environ["CUDA_VISIBLE_DEVICES"] = "0"  # one T4; set before torch initialises CUDA
+from pathlib import Path
 
-   The local run finds the scores cached. The Kaggle script does not apply
-   the FEVER/X-Fact blocklist, so it scores a superset of corrections. The
-   few pairs it lacks are scored on the CPU.
+REPO = Path("/kaggle/working/verifact")
+REF = "64bda30d5e1eb64cc1170b0f56cd2de8b3f8a4b3"  # pinned scoring code
+CANDIDATES = Path("/kaggle/input/verifact-factcheck-candidates/article_candidates.jsonl")
+CACHE = Path("/kaggle/working/independent_nli_scores.sqlite")
+LOG = Path("/kaggle/working/scoring.log")
+```
+
+#### F2. Checkout, minimal dependencies, GPU check
+
+```python
+import subprocess, sys
+
+def run(*args, cwd=None):
+    subprocess.run([str(arg) for arg in args], cwd=cwd, check=True)
+
+if not REPO.exists():
+    run("git", "clone", "https://github.com/the-rogue-developer/verifact.git", REPO)
+run("git", "fetch", "origin", REF, cwd=REPO)
+run("git", "checkout", "--detach", "FETCH_HEAD", cwd=REPO)
+os.chdir(REPO)
+run("git", "rev-parse", "HEAD")
+# Kaggle already provides torch, transformers and pandas; do not reinstall torch.
+run(sys.executable, "-m", "pip", "install", "-q", "-r", "requirements-factcheck.txt", "sentencepiece", "protobuf")
+
+import torch
+assert torch.cuda.is_available() and torch.cuda.device_count() == 1, "Select one T4 GPU"
+print(torch.cuda.get_device_name(0), "| torch", torch.__version__)
+assert CANDIDATES.is_file(), f"Attach the private candidates dataset: {CANDIDATES}"
+```
+
+#### F3. Score
+
+```python
+cmd = [sys.executable, "scripts/score_factcheck_candidates.py", "--candidates", str(CANDIDATES),
+       "--cache", str(CACHE), "--set", "independent_nli.device=cuda", "independent_nli.batch_size=64"]
+with open(LOG, "a", encoding="utf-8") as log, subprocess.Popen(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1) as proc:
+    for line in proc.stdout:
+        if "Loading weights" not in line:
+            print(line, end="", flush=True)
+        log.write(line)
+assert proc.returncode == 0, f"scoring failed, see {LOG}"
+```
+
+The line marked `speed check after the first 1,000 pairs` gives the pace;
+pairs are sorted by length, so the overall rate ends a little lower. If the
+session stops, rerun F2 and F3: finished batches are already in the SQLite
+cache in `/kaggle/working`.
+
+#### F4. Check and download
+
+```python
+import sqlite3
+with sqlite3.connect(CACHE) as db:
+    print(db.execute("SELECT COUNT(*) FROM scores").fetchone()[0], "scores in", CACHE)
+```
+
+Download `independent_nli_scores.sqlite` (and `scoring.log`) from the
+notebook's Output panel. Then finish locally:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\score_factcheck_candidates.py --merge $HOME\Downloads\independent_nli_scores.sqlite --cache data/processed/factchecks/full/independent_nli_scores.sqlite
+.\.venv\Scripts\python.exe scripts\fetch_factchecks.py --full --out data/processed/factchecks/full
+```
+
+The same pinned model revision runs in FP32. The cache key holds the model,
+revision and precision, not the device, so the GPU scores are reused locally.
+The Kaggle script does not apply the FEVER/X-Fact blocklist, so it scores a
+superset of corrections. Any pair it lacks is scored on the laptop CPU.
 
 ## Kaggle after pilot approval
 

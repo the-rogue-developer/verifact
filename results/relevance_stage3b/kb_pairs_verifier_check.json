@@ -1,0 +1,825 @@
+{
+ "floor": -0.37,
+ "claim_threshold": 0.6,
+ "n_pairs": 290,
+ "groups": {
+  "kept_irrelevant": {
+   "n": 52,
+   "artifacts/nli_hindi/best": {
+    "argmax": {
+     "SUPPORTS": 15,
+     "NOT ENOUGH INFO": 27,
+     "REFUTES": 10
+    },
+    "verdict_at_claim_threshold": 21,
+    "by_language": {
+     "hi": 10,
+     "en": 11,
+     "hi-Latn": 4
+    }
+   },
+   "examples": {
+    "artifacts/nli_hindi/best": [
+     {
+      "claim": "500 रुपये के नोट अब वैध मुद्रा नहीं हैं।",
+      "passage_id": "doc-demonetisation-2016-hi#0",
+      "rerank": 8.84,
+      "pred": "SUPPORTS",
+      "p": 0.721
+     },
+     {
+      "claim": "500 रुपये के नोट अब वैध मुद्रा नहीं हैं।",
+      "passage_id": "doc-demonetisation-2016#0",
+      "rerank": 5.65,
+      "pred": "SUPPORTS",
+      "p": 0.743
+     },
+     {
+      "claim": "Rs 500 notes are no longer legal tender in India.",
+      "passage_id": "doc-demonetisation-2016#0",
+      "rerank": 9.18,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.523
+     },
+     {
+      "claim": "Rs 500 notes are no longer legal tender in India.",
+      "passage_id": "wiki-en-Indian_2000-rupee_note#1",
+      "rerank": 6.7,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.563
+     },
+     {
+      "claim": "Rs 500 notes are no longer legal tender in India.",
+      "passage_id": "wiki-en-Indian_2000-rupee_note#0",
+      "rerank": 3.9,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.553
+     },
+     {
+      "claim": "रांची झारखंड की राजधानी है।",
+      "passage_id": "wiki-en-Jaipur#0",
+      "rerank": 7.84,
+      "pred": "SUPPORTS",
+      "p": 0.897
+     },
+     {
+      "claim": "Chandrayaan-3 failed to land on the Moon.",
+      "passage_id": "wiki-en-Chandrayaan-2#1",
+      "rerank": 8.05,
+      "pred": "REFUTES",
+      "p": 0.815
+     },
+     {
+      "claim": "Chandrayaan-3 failed to land on the Moon.",
+      "passage_id": "wiki-en-Chandrayaan-2#0",
+      "rerank": 1.96,
+      "pred": "REFUTES",
+      "p": 0.773
+     },
+     {
+      "claim": "Taj Mahal Mumbai mein hai.",
+      "passage_id": "wiki-en-2008_Mumbai_attacks#1",
+      "rerank": 2.43,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.963
+     },
+     {
+      "claim": "Taj Mahal Mumbai mein hai.",
+      "passage_id": "wiki-en-Mughal_Empire#4",
+      "rerank": 2.24,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.98
+     },
+     {
+      "claim": "Donald Trump is the prime minister of India.",
+      "passage_id": "wiki-en-Prime_Minister_of_India#0",
+      "rerank": 3.95,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.867
+     },
+     {
+      "claim": "Donald Trump is the prime minister of India.",
+      "passage_id": "wiki-en-Justin_Trudeau#7",
+      "rerank": 1.34,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.984
+     },
+     {
+      "claim": "Donald Trump is the prime minister of India.",
+      "passage_id": "wiki-en-Prime_Minister_of_India#1",
+      "rerank": 1.33,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.927
+     },
+     {
+      "claim": "Donald Trump is the prime minister of India.",
+      "passage_id": "wiki-en-Prime_Minister_of_India#2",
+      "rerank": 0.43,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.913
+     },
+     {
+      "claim": "The Election Commission of India was established in 1950.",
+      "passage_id": "wiki-en-Election_Commission_of_India#0",
+      "rerank": 4.94,
+      "pred": "REFUTES",
+      "p": 0.963
+     },
+     {
+      "claim": "The Election Commission of India was established in 1950.",
+      "passage_id": "wiki-en-Election_Commission_of_India#2",
+      "rerank": 0.27,
+      "pred": "REFUTES",
+      "p": 0.4
+     },
+     {
+      "claim": "India celebrates National Voters' Day on January 25.",
+      "passage_id": "wiki-en-Constitution_of_India#2",
+      "rerank": 0.12,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.822
+     },
+     {
+      "claim": "The Reserve Bank of India was founded in 1935.",
+      "passage_id": "wiki-en-Reserve_Bank_of_India#2",
+      "rerank": 5.27,
+      "pred": "SUPPORTS",
+      "p": 0.974
+     },
+     {
+      "claim": "The Reserve Bank of India was founded in 1935.",
+      "passage_id": "wiki-hi-भारतीय_रिज़र्व_बैंक#1",
+      "rerank": 2.79,
+      "pred": "REFUTES",
+      "p": 0.983
+     },
+     {
+      "claim": "The Reserve Bank announced that all 500-rupee notes would be withdrawn.",
+      "passage_id": "wiki-en-Indian_2000-rupee_note#0",
+      "rerank": 7.88,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.576
+     },
+     {
+      "claim": "The Reserve Bank announced that all 500-rupee notes would be withdrawn.",
+      "passage_id": "doc-2000#0",
+      "rerank": 4.87,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.982
+     },
+     {
+      "claim": "The Reserve Bank announced that all 500-rupee notes would be withdrawn.",
+      "passage_id": "wiki-en-Indian_2000-rupee_note#1",
+      "rerank": 3.18,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.633
+     },
+     {
+      "claim": "Old 1000-rupee notes were withdrawn in November 2016.",
+      "passage_id": "wiki-en-Indian_500-rupee_note#0",
+      "rerank": 4.37,
+      "pred": "SUPPORTS",
+      "p": 0.502
+     },
+     {
+      "claim": "The Taj Mahal was commissioned by Shah Jahan.",
+      "passage_id": "wiki-en-Red_Fort#0",
+      "rerank": 5.59,
+      "pred": "SUPPORTS",
+      "p": 0.982
+     },
+     {
+      "claim": "The Taj Mahal was commissioned by Shah Jahan.",
+      "passage_id": "wiki-en-Taj_Mahal#1",
+      "rerank": 1.27,
+      "pred": "SUPPORTS",
+      "p": 0.777
+     },
+     {
+      "claim": "The Taj Mahal is located in Mumbai.",
+      "passage_id": "wiki-en-2008_Mumbai_attacks#1",
+      "rerank": 2.88,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.954
+     },
+     {
+      "claim": "The Taj Mahal is located in Mumbai.",
+      "passage_id": "wiki-en-Gateway_of_India#2",
+      "rerank": 2.69,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.692
+     },
+     {
+      "claim": "Chandrayaan-3 landed near the lunar south pole in August 2023.",
+      "passage_id": "wiki-en-Chandrayaan-2#1",
+      "rerank": 9.82,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.681
+     },
+     {
+      "claim": "The first Indian satellite was called Aryabhata.",
+      "passage_id": "wiki-en-Aryabhata#0",
+      "rerank": 6.87,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.925
+     },
+     {
+      "claim": "The first Indian satellite was called Aryabhata.",
+      "passage_id": "wiki-en-ISRO#1",
+      "rerank": 6.07,
+      "pred": "SUPPORTS",
+      "p": 0.635
+     },
+     {
+      "claim": "The 5G network can transmit COVID-19.",
+      "passage_id": "wiki-en-COVID-19#2",
+      "rerank": 0.47,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.985
+     },
+     {
+      "claim": "The Indian Parliament has three elected chambers.",
+      "passage_id": "wiki-en-Lok_Sabha#1",
+      "rerank": 1.31,
+      "pred": "SUPPORTS",
+      "p": 0.658
+     },
+     {
+      "claim": "The Indian Parliament has three elected chambers.",
+      "passage_id": "wiki-en-Government_of_India#2",
+      "rerank": 0.69,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.797
+     },
+     {
+      "claim": "भारतीय रिज़र्व बैंक की स्थापना 1935 में हुई थी।",
+      "passage_id": "wiki-en-Reserve_Bank_of_India#2",
+      "rerank": 6.74,
+      "pred": "SUPPORTS",
+      "p": 0.978
+     },
+     {
+      "claim": "भारतीय रिज़र्व बैंक की स्थापना 1935 में हुई थी।",
+      "passage_id": "wiki-hi-भारतीय_स्टेट_बैंक#2",
+      "rerank": 3.01,
+      "pred": "SUPPORTS",
+      "p": 0.452
+     },
+     {
+      "claim": "सभी दस रुपये के सिक्के अब अमान्य हैं।",
+      "passage_id": "doc-demonetisation-2016#0",
+      "rerank": 0.43,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.53
+     },
+     {
+      "claim": "सभी दस रुपये के सिक्के अब अमान्य हैं।",
+      "passage_id": "wiki-en-2016_Indian_banknote_demonetisation#0",
+      "rerank": 0.08,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.817
+     },
+     {
+      "claim": "भारत में राष्ट्रीय मतदाता दिवस 25 जनवरी को मनाया जाता है।",
+      "passage_id": "wiki-en-Constitution_of_India#2",
+      "rerank": 0.68,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.782
+     },
+     {
+      "claim": "भारत का चुनाव आयोग वर्ष 1950 में स्थापित हुआ था।",
+      "passage_id": "wiki-en-Election_Commission_of_India#0",
+      "rerank": 3.42,
+      "pred": "REFUTES",
+      "p": 0.56
+     },
+     {
+      "claim": "चंद्रयान तीन ने अगस्त 2023 में चंद्रमा पर सफल लैंडिंग की थी।",
+      "passage_id": "wiki-en-Chandrayaan-2#1",
+      "rerank": 10.6,
+      "pred": "SUPPORTS",
+      "p": 0.772
+     },
+     {
+      "claim": "रांची बिहार की राजधानी है।",
+      "passage_id": "wiki-en-Jaipur#0",
+      "rerank": 2.0,
+      "pred": "REFUTES",
+      "p": 0.941
+     },
+     {
+      "claim": "रांची बिहार की राजधानी है।",
+      "passage_id": "wiki-en-Jaipur#1",
+      "rerank": 1.39,
+      "pred": "REFUTES",
+      "p": 0.939
+     },
+     {
+      "claim": "आगरा शहर उत्तर प्रदेश में स्थित है।",
+      "passage_id": "wiki-en-Andhra_Pradesh#0",
+      "rerank": 2.31,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.914
+     },
+     {
+      "claim": "आगरा शहर उत्तर प्रदेश में स्थित है।",
+      "passage_id": "wiki-en-Agartala#0",
+      "rerank": 1.88,
+      "pred": "REFUTES",
+      "p": 0.891
+     },
+     {
+      "claim": "पोलियो का संक्रमण भारत में हर साल हज़ारों लोगों को होता है।",
+      "passage_id": "wiki-en-Swachh_Bharat_Mission#7",
+      "rerank": 1.69,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.982
+     },
+     {
+      "claim": "RBI ki sthapna 1935 mein hui thi.",
+      "passage_id": "wiki-en-Reserve_Bank_of_India#2",
+      "rerank": 1.37,
+      "pred": "SUPPORTS",
+      "p": 0.899
+     },
+     {
+      "claim": "RBI ki sthapna 1935 mein hui thi.",
+      "passage_id": "wiki-hi-भारतीय_स्टेट_बैंक#2",
+      "rerank": 0.02,
+      "pred": "SUPPORTS",
+      "p": 0.963
+     },
+     {
+      "claim": "Chandrayaan 3 August 2023 mein Moon par land hua tha.",
+      "passage_id": "wiki-en-Chandrayaan-2#1",
+      "rerank": 10.31,
+      "pred": "SUPPORTS",
+      "p": 0.707
+     },
+     {
+      "claim": "Ranchi Jharkhand ki rajdhani hai.",
+      "passage_id": "wiki-en-Ranchi#1",
+      "rerank": 3.32,
+      "pred": "REFUTES",
+      "p": 0.9
+     },
+     {
+      "claim": "Taj Mahal Agra mein Yamuna nadi ke paas hai.",
+      "passage_id": "wiki-en-Yamuna#1",
+      "rerank": 0.75,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.988
+     },
+     {
+      "claim": "VVPAT mein vote dalne ke baad paper slip dikhti hai.",
+      "passage_id": "wiki-en-Voter-verified_paper_audit_trail#3",
+      "rerank": 2.11,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.971
+     },
+     {
+      "claim": "VVPAT mein vote dalne ke baad paper slip dikhti hai.",
+      "passage_id": "wiki-en-Electronic_voting_in_India#2",
+      "rerank": 1.88,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.777
+     }
+    ],
+    "artifacts/nli_factcheck/best": [
+     {
+      "claim": "500 रुपये के नोट अब वैध मुद्रा नहीं हैं।",
+      "passage_id": "doc-demonetisation-2016-hi#0",
+      "rerank": 8.84,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.753
+     },
+     {
+      "claim": "500 रुपये के नोट अब वैध मुद्रा नहीं हैं।",
+      "passage_id": "doc-demonetisation-2016#0",
+      "rerank": 5.65,
+      "pred": "SUPPORTS",
+      "p": 0.984
+     },
+     {
+      "claim": "Rs 500 notes are no longer legal tender in India.",
+      "passage_id": "doc-demonetisation-2016#0",
+      "rerank": 9.18,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.596
+     },
+     {
+      "claim": "Rs 500 notes are no longer legal tender in India.",
+      "passage_id": "wiki-en-Indian_2000-rupee_note#1",
+      "rerank": 6.7,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.531
+     },
+     {
+      "claim": "Rs 500 notes are no longer legal tender in India.",
+      "passage_id": "wiki-en-Indian_2000-rupee_note#0",
+      "rerank": 3.9,
+      "pred": "SUPPORTS",
+      "p": 0.87
+     },
+     {
+      "claim": "रांची झारखंड की राजधानी है।",
+      "passage_id": "wiki-en-Jaipur#0",
+      "rerank": 7.84,
+      "pred": "SUPPORTS",
+      "p": 0.959
+     },
+     {
+      "claim": "Chandrayaan-3 failed to land on the Moon.",
+      "passage_id": "wiki-en-Chandrayaan-2#1",
+      "rerank": 8.05,
+      "pred": "REFUTES",
+      "p": 0.982
+     },
+     {
+      "claim": "Chandrayaan-3 failed to land on the Moon.",
+      "passage_id": "wiki-en-Chandrayaan-2#0",
+      "rerank": 1.96,
+      "pred": "REFUTES",
+      "p": 0.642
+     },
+     {
+      "claim": "Taj Mahal Mumbai mein hai.",
+      "passage_id": "wiki-en-2008_Mumbai_attacks#1",
+      "rerank": 2.43,
+      "pred": "SUPPORTS",
+      "p": 0.988
+     },
+     {
+      "claim": "Taj Mahal Mumbai mein hai.",
+      "passage_id": "wiki-en-Mughal_Empire#4",
+      "rerank": 2.24,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.986
+     },
+     {
+      "claim": "Donald Trump is the prime minister of India.",
+      "passage_id": "wiki-en-Prime_Minister_of_India#0",
+      "rerank": 3.95,
+      "pred": "REFUTES",
+      "p": 0.986
+     },
+     {
+      "claim": "Donald Trump is the prime minister of India.",
+      "passage_id": "wiki-en-Justin_Trudeau#7",
+      "rerank": 1.34,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.998
+     },
+     {
+      "claim": "Donald Trump is the prime minister of India.",
+      "passage_id": "wiki-en-Prime_Minister_of_India#1",
+      "rerank": 1.33,
+      "pred": "REFUTES",
+      "p": 0.999
+     },
+     {
+      "claim": "Donald Trump is the prime minister of India.",
+      "passage_id": "wiki-en-Prime_Minister_of_India#2",
+      "rerank": 0.43,
+      "pred": "REFUTES",
+      "p": 0.991
+     },
+     {
+      "claim": "The Election Commission of India was established in 1950.",
+      "passage_id": "wiki-en-Election_Commission_of_India#0",
+      "rerank": 4.94,
+      "pred": "REFUTES",
+      "p": 0.798
+     },
+     {
+      "claim": "The Election Commission of India was established in 1950.",
+      "passage_id": "wiki-en-Election_Commission_of_India#2",
+      "rerank": 0.27,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.936
+     },
+     {
+      "claim": "India celebrates National Voters' Day on January 25.",
+      "passage_id": "wiki-en-Constitution_of_India#2",
+      "rerank": 0.12,
+      "pred": "REFUTES",
+      "p": 0.999
+     },
+     {
+      "claim": "The Reserve Bank of India was founded in 1935.",
+      "passage_id": "wiki-en-Reserve_Bank_of_India#2",
+      "rerank": 5.27,
+      "pred": "SUPPORTS",
+      "p": 0.994
+     },
+     {
+      "claim": "The Reserve Bank of India was founded in 1935.",
+      "passage_id": "wiki-hi-भारतीय_रिज़र्व_बैंक#1",
+      "rerank": 2.79,
+      "pred": "REFUTES",
+      "p": 0.999
+     },
+     {
+      "claim": "The Reserve Bank announced that all 500-rupee notes would be withdrawn.",
+      "passage_id": "wiki-en-Indian_2000-rupee_note#0",
+      "rerank": 7.88,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.972
+     },
+     {
+      "claim": "The Reserve Bank announced that all 500-rupee notes would be withdrawn.",
+      "passage_id": "doc-2000#0",
+      "rerank": 4.87,
+      "pred": "REFUTES",
+      "p": 0.88
+     },
+     {
+      "claim": "The Reserve Bank announced that all 500-rupee notes would be withdrawn.",
+      "passage_id": "wiki-en-Indian_2000-rupee_note#1",
+      "rerank": 3.18,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.903
+     },
+     {
+      "claim": "Old 1000-rupee notes were withdrawn in November 2016.",
+      "passage_id": "wiki-en-Indian_500-rupee_note#0",
+      "rerank": 4.37,
+      "pred": "SUPPORTS",
+      "p": 0.994
+     },
+     {
+      "claim": "The Taj Mahal was commissioned by Shah Jahan.",
+      "passage_id": "wiki-en-Red_Fort#0",
+      "rerank": 5.59,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.933
+     },
+     {
+      "claim": "The Taj Mahal was commissioned by Shah Jahan.",
+      "passage_id": "wiki-en-Taj_Mahal#1",
+      "rerank": 1.27,
+      "pred": "SUPPORTS",
+      "p": 0.988
+     },
+     {
+      "claim": "The Taj Mahal is located in Mumbai.",
+      "passage_id": "wiki-en-2008_Mumbai_attacks#1",
+      "rerank": 2.88,
+      "pred": "SUPPORTS",
+      "p": 0.985
+     },
+     {
+      "claim": "The Taj Mahal is located in Mumbai.",
+      "passage_id": "wiki-en-Gateway_of_India#2",
+      "rerank": 2.69,
+      "pred": "REFUTES",
+      "p": 0.732
+     },
+     {
+      "claim": "Chandrayaan-3 landed near the lunar south pole in August 2023.",
+      "passage_id": "wiki-en-Chandrayaan-2#1",
+      "rerank": 9.82,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.75
+     },
+     {
+      "claim": "The first Indian satellite was called Aryabhata.",
+      "passage_id": "wiki-en-Aryabhata#0",
+      "rerank": 6.87,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.988
+     },
+     {
+      "claim": "The first Indian satellite was called Aryabhata.",
+      "passage_id": "wiki-en-ISRO#1",
+      "rerank": 6.07,
+      "pred": "SUPPORTS",
+      "p": 0.999
+     },
+     {
+      "claim": "The 5G network can transmit COVID-19.",
+      "passage_id": "wiki-en-COVID-19#2",
+      "rerank": 0.47,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.831
+     },
+     {
+      "claim": "The Indian Parliament has three elected chambers.",
+      "passage_id": "wiki-en-Lok_Sabha#1",
+      "rerank": 1.31,
+      "pred": "SUPPORTS",
+      "p": 0.913
+     },
+     {
+      "claim": "The Indian Parliament has three elected chambers.",
+      "passage_id": "wiki-en-Government_of_India#2",
+      "rerank": 0.69,
+      "pred": "SUPPORTS",
+      "p": 0.999
+     },
+     {
+      "claim": "भारतीय रिज़र्व बैंक की स्थापना 1935 में हुई थी।",
+      "passage_id": "wiki-en-Reserve_Bank_of_India#2",
+      "rerank": 6.74,
+      "pred": "SUPPORTS",
+      "p": 0.999
+     },
+     {
+      "claim": "भारतीय रिज़र्व बैंक की स्थापना 1935 में हुई थी।",
+      "passage_id": "wiki-hi-भारतीय_स्टेट_बैंक#2",
+      "rerank": 3.01,
+      "pred": "REFUTES",
+      "p": 0.993
+     },
+     {
+      "claim": "सभी दस रुपये के सिक्के अब अमान्य हैं।",
+      "passage_id": "doc-demonetisation-2016#0",
+      "rerank": 0.43,
+      "pred": "SUPPORTS",
+      "p": 0.995
+     },
+     {
+      "claim": "सभी दस रुपये के सिक्के अब अमान्य हैं।",
+      "passage_id": "wiki-en-2016_Indian_banknote_demonetisation#0",
+      "rerank": 0.08,
+      "pred": "SUPPORTS",
+      "p": 0.997
+     },
+     {
+      "claim": "भारत में राष्ट्रीय मतदाता दिवस 25 जनवरी को मनाया जाता है।",
+      "passage_id": "wiki-en-Constitution_of_India#2",
+      "rerank": 0.68,
+      "pred": "REFUTES",
+      "p": 0.999
+     },
+     {
+      "claim": "भारत का चुनाव आयोग वर्ष 1950 में स्थापित हुआ था।",
+      "passage_id": "wiki-en-Election_Commission_of_India#0",
+      "rerank": 3.42,
+      "pred": "REFUTES",
+      "p": 0.733
+     },
+     {
+      "claim": "चंद्रयान तीन ने अगस्त 2023 में चंद्रमा पर सफल लैंडिंग की थी।",
+      "passage_id": "wiki-en-Chandrayaan-2#1",
+      "rerank": 10.6,
+      "pred": "SUPPORTS",
+      "p": 0.995
+     },
+     {
+      "claim": "रांची बिहार की राजधानी है।",
+      "passage_id": "wiki-en-Jaipur#0",
+      "rerank": 2.0,
+      "pred": "REFUTES",
+      "p": 1.0
+     },
+     {
+      "claim": "रांची बिहार की राजधानी है।",
+      "passage_id": "wiki-en-Jaipur#1",
+      "rerank": 1.39,
+      "pred": "REFUTES",
+      "p": 1.0
+     },
+     {
+      "claim": "आगरा शहर उत्तर प्रदेश में स्थित है।",
+      "passage_id": "wiki-en-Andhra_Pradesh#0",
+      "rerank": 2.31,
+      "pred": "REFUTES",
+      "p": 0.729
+     },
+     {
+      "claim": "आगरा शहर उत्तर प्रदेश में स्थित है।",
+      "passage_id": "wiki-en-Agartala#0",
+      "rerank": 1.88,
+      "pred": "REFUTES",
+      "p": 0.843
+     },
+     {
+      "claim": "पोलियो का संक्रमण भारत में हर साल हज़ारों लोगों को होता है।",
+      "passage_id": "wiki-en-Swachh_Bharat_Mission#7",
+      "rerank": 1.69,
+      "pred": "NOT ENOUGH INFO",
+      "p": 0.725
+     },
+     {
+      "claim": "RBI ki sthapna 1935 mein hui thi.",
+      "passage_id": "wiki-en-Reserve_Bank_of_India#2",
+      "rerank": 1.37,
+      "pred": "SUPPORTS",
+      "p": 0.997
+     },
+     {
+      "claim": "RBI ki sthapna 1935 mein hui thi.",
+      "passage_id": "wiki-hi-भारतीय_स्टेट_बैंक#2",
+      "rerank": 0.02,
+      "pred": "SUPPORTS",
+      "p": 0.987
+     },
+     {
+      "claim": "Chandrayaan 3 August 2023 mein Moon par land hua tha.",
+      "passage_id": "wiki-en-Chandrayaan-2#1",
+      "rerank": 10.31,
+      "pred": "REFUTES",
+      "p": 0.948
+     },
+     {
+      "claim": "Ranchi Jharkhand ki rajdhani hai.",
+      "passage_id": "wiki-en-Ranchi#1",
+      "rerank": 3.32,
+      "pred": "SUPPORTS",
+      "p": 0.981
+     },
+     {
+      "claim": "Taj Mahal Agra mein Yamuna nadi ke paas hai.",
+      "passage_id": "wiki-en-Yamuna#1",
+      "rerank": 0.75,
+      "pred": "REFUTES",
+      "p": 0.997
+     },
+     {
+      "claim": "VVPAT mein vote dalne ke baad paper slip dikhti hai.",
+      "passage_id": "wiki-en-Voter-verified_paper_audit_trail#3",
+      "rerank": 2.11,
+      "pred": "SUPPORTS",
+      "p": 0.997
+     },
+     {
+      "claim": "VVPAT mein vote dalne ke baad paper slip dikhti hai.",
+      "passage_id": "wiki-en-Electronic_voting_in_India#2",
+      "rerank": 1.88,
+      "pred": "SUPPORTS",
+      "p": 0.989
+     }
+    ]
+   },
+   "artifacts/nli_factcheck/best": {
+    "argmax": {
+     "NOT ENOUGH INFO": 13,
+     "SUPPORTS": 20,
+     "REFUTES": 19
+    },
+    "verdict_at_claim_threshold": 39,
+    "by_language": {
+     "hi": 13,
+     "en": 18,
+     "hi-Latn": 8
+    }
+   }
+  },
+  "kept_relevant": {
+   "n": 149,
+   "artifacts/nli_hindi/best": {
+    "argmax": {
+     "REFUTES": 27,
+     "NOT ENOUGH INFO": 23,
+     "SUPPORTS": 99
+    },
+    "verdict_at_claim_threshold": 116,
+    "by_language": {
+     "hi": 42,
+     "en": 54,
+     "hi-Latn": 30
+    }
+   },
+   "artifacts/nli_factcheck/best": {
+    "argmax": {
+     "REFUTES": 43,
+     "SUPPORTS": 98,
+     "NOT ENOUGH INFO": 8
+    },
+    "verdict_at_claim_threshold": 137,
+    "by_language": {
+     "hi": 44,
+     "en": 61,
+     "hi-Latn": 36
+    }
+   }
+  },
+  "dropped_irrelevant": {
+   "n": 80,
+   "artifacts/nli_hindi/best": {
+    "argmax": {
+     "NOT ENOUGH INFO": 77,
+     "REFUTES": 3
+    },
+    "verdict_at_claim_threshold": 2,
+    "by_language": {
+     "hi": 3
+    }
+   },
+   "artifacts/nli_factcheck/best": {
+    "argmax": {
+     "REFUTES": 32,
+     "SUPPORTS": 14,
+     "NOT ENOUGH INFO": 34
+    },
+    "verdict_at_claim_threshold": 44,
+    "by_language": {
+     "en": 17,
+     "hi": 19,
+     "hi-Latn": 10
+    }
+   }
+  }
+ }
+}

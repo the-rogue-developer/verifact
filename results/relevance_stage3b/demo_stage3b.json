@@ -1,0 +1,539 @@
+{
+  "threshold": -0.3697015047073364,
+  "results": [
+    {
+      "id": "demo-rbi-hi",
+      "language": "hi",
+      "claim": "500 रुपये के नोट अब वैध मुद्रा नहीं हैं।",
+      "expected_verdict": "FALSE",
+      "off": {
+        "verdict": "FALSE",
+        "note": "",
+        "claims": [
+          {
+            "claim": "500 रुपये के नोट अब वैध मुद्रा नहीं हैं।",
+            "label": "REFUTES",
+            "reason": null,
+            "evidence_id": "doc-rbi-500-hi#0",
+            "evidence_title": "500 रुपये के नोट वैध हैं",
+            "retrieved_scores": [
+              {
+                "id": "doc-rbi-500-hi#0",
+                "rerank_score": 10.568316459655762
+              },
+              {
+                "id": "doc-demonetisation-2016-hi#0",
+                "rerank_score": 8.836546897888184
+              },
+              {
+                "id": "doc-rbi-500#0",
+                "rerank_score": 7.313497066497803
+              }
+            ]
+          }
+        ]
+      },
+      "on": {
+        "verdict": "FALSE",
+        "note": "",
+        "claims": [
+          {
+            "claim": "500 रुपये के नोट अब वैध मुद्रा नहीं हैं।",
+            "label": "REFUTES",
+            "reason": null,
+            "evidence_id": "doc-rbi-500-hi#0",
+            "evidence_title": "500 रुपये के नोट वैध हैं",
+            "retrieved_scores": [
+              {
+                "id": "doc-rbi-500-hi#0",
+                "rerank_score": 10.568316459655762
+              },
+              {
+                "id": "doc-demonetisation-2016-hi#0",
+                "rerank_score": 8.836546897888184
+              },
+              {
+                "id": "doc-rbi-500#0",
+                "rerank_score": 7.313497066497803
+              }
+            ]
+          }
+        ]
+      },
+      "changed": false,
+      "regression": false
+    },
+    {
+      "id": "demo-rbi-en",
+      "language": "en",
+      "claim": "Rs 500 notes are no longer legal tender in India.",
+      "expected_verdict": "FALSE",
+      "off": {
+        "verdict": "FALSE",
+        "note": "",
+        "claims": [
+          {
+            "claim": "Rs 500 notes are no longer legal tender in India.",
+            "label": "REFUTES",
+            "reason": null,
+            "evidence_id": "doc-rbi-500#0",
+            "evidence_title": "Rs 500 banknotes remain legal tender",
+            "retrieved_scores": [
+              {
+                "id": "doc-rbi-500#0",
+                "rerank_score": 10.88903522491455
+              },
+              {
+                "id": "doc-demonetisation-2016#0",
+                "rerank_score": 9.179055213928223
+              },
+              {
+                "id": "wiki-en-Indian_2000-rupee_note#1",
+                "rerank_score": 6.695199012756348
+              }
+            ]
+          }
+        ]
+      },
+      "on": {
+        "verdict": "FALSE",
+        "note": "",
+        "claims": [
+          {
+            "claim": "Rs 500 notes are no longer legal tender in India.",
+            "label": "REFUTES",
+            "reason": null,
+            "evidence_id": "doc-rbi-500#0",
+            "evidence_title": "Rs 500 banknotes remain legal tender",
+            "retrieved_scores": [
+              {
+                "id": "doc-rbi-500#0",
+                "rerank_score": 10.88903522491455
+              },
+              {
+                "id": "doc-demonetisation-2016#0",
+                "rerank_score": 9.179055213928223
+              },
+              {
+                "id": "wiki-en-Indian_2000-rupee_note#1",
+                "rerank_score": 6.695199012756348
+              }
+            ]
+          }
+        ]
+      },
+      "changed": false,
+      "regression": false
+    },
+    {
+      "id": "demo-ranchi-en",
+      "language": "en",
+      "claim": "Ranchi is the capital of Bihar.",
+      "expected_verdict": "FALSE",
+      "off": {
+        "verdict": "FALSE",
+        "note": "",
+        "claims": [
+          {
+            "claim": "Ranchi is the capital of Bihar.",
+            "label": "REFUTES",
+            "reason": null,
+            "evidence_id": "doc-ranchi#0",
+            "evidence_title": "Ranchi",
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-Ranchi#0",
+                "rerank_score": 10.62352180480957
+              },
+              {
+                "id": "doc-ranchi#0",
+                "rerank_score": 6.501343250274658
+              },
+              {
+                "id": "wiki-hi-राँची#0",
+                "rerank_score": 5.626586437225342
+              }
+            ]
+          }
+        ]
+      },
+      "on": {
+        "verdict": "FALSE",
+        "note": "",
+        "claims": [
+          {
+            "claim": "Ranchi is the capital of Bihar.",
+            "label": "REFUTES",
+            "reason": null,
+            "evidence_id": "doc-ranchi#0",
+            "evidence_title": "Ranchi",
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-Ranchi#0",
+                "rerank_score": 10.62352180480957
+              },
+              {
+                "id": "doc-ranchi#0",
+                "rerank_score": 6.501343250274658
+              },
+              {
+                "id": "wiki-hi-राँची#0",
+                "rerank_score": 5.626586437225342
+              }
+            ]
+          }
+        ]
+      },
+      "changed": false,
+      "regression": false
+    },
+    {
+      "id": "demo-ranchi-hi",
+      "language": "hi",
+      "claim": "रांची झारखंड की राजधानी है।",
+      "expected_verdict": "TRUE",
+      "off": {
+        "verdict": "TRUE",
+        "note": "",
+        "claims": [
+          {
+            "claim": "रांची झारखंड की राजधानी है।",
+            "label": "SUPPORTS",
+            "reason": null,
+            "evidence_id": "wiki-hi-राँची#0",
+            "evidence_title": "राँची",
+            "retrieved_scores": [
+              {
+                "id": "wiki-hi-राँची#0",
+                "rerank_score": 7.839897632598877
+              },
+              {
+                "id": "wiki-en-Jaipur#0",
+                "rerank_score": 7.838244438171387
+              },
+              {
+                "id": "doc-ranchi#0",
+                "rerank_score": 6.560958385467529
+              }
+            ]
+          }
+        ]
+      },
+      "on": {
+        "verdict": "TRUE",
+        "note": "",
+        "claims": [
+          {
+            "claim": "रांची झारखंड की राजधानी है।",
+            "label": "SUPPORTS",
+            "reason": null,
+            "evidence_id": "wiki-hi-राँची#0",
+            "evidence_title": "राँची",
+            "retrieved_scores": [
+              {
+                "id": "wiki-hi-राँची#0",
+                "rerank_score": 7.839897632598877
+              },
+              {
+                "id": "wiki-en-Jaipur#0",
+                "rerank_score": 7.838244438171387
+              },
+              {
+                "id": "doc-ranchi#0",
+                "rerank_score": 6.560958385467529
+              }
+            ]
+          }
+        ]
+      },
+      "changed": false,
+      "regression": false
+    },
+    {
+      "id": "demo-chandrayaan",
+      "language": "en",
+      "claim": "Chandrayaan-3 failed to land on the Moon.",
+      "expected_verdict": "FALSE",
+      "off": {
+        "verdict": "FALSE",
+        "note": "",
+        "claims": [
+          {
+            "claim": "Chandrayaan-3 failed to land on the Moon.",
+            "label": "REFUTES",
+            "reason": null,
+            "evidence_id": "wiki-en-Chandrayaan-3#0",
+            "evidence_title": "Chandrayaan-3",
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-Chandrayaan-3#0",
+                "rerank_score": 8.693286895751953
+              },
+              {
+                "id": "wiki-en-Chandrayaan-2#1",
+                "rerank_score": 8.046436309814453
+              },
+              {
+                "id": "wiki-en-Chandrayaan-3#1",
+                "rerank_score": 7.9252166748046875
+              }
+            ]
+          }
+        ]
+      },
+      "on": {
+        "verdict": "FALSE",
+        "note": "",
+        "claims": [
+          {
+            "claim": "Chandrayaan-3 failed to land on the Moon.",
+            "label": "REFUTES",
+            "reason": null,
+            "evidence_id": "wiki-en-Chandrayaan-3#0",
+            "evidence_title": "Chandrayaan-3",
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-Chandrayaan-3#0",
+                "rerank_score": 8.693286895751953
+              },
+              {
+                "id": "wiki-en-Chandrayaan-2#1",
+                "rerank_score": 8.046436309814453
+              },
+              {
+                "id": "wiki-en-Chandrayaan-3#1",
+                "rerank_score": 7.9252166748046875
+              }
+            ]
+          }
+        ]
+      },
+      "changed": false,
+      "regression": false
+    },
+    {
+      "id": "demo-taj",
+      "language": "hi-Latn",
+      "claim": "Taj Mahal Mumbai mein hai.",
+      "expected_verdict": "FALSE",
+      "off": {
+        "verdict": "FALSE",
+        "note": "",
+        "claims": [
+          {
+            "claim": "Taj Mahal Mumbai mein hai.",
+            "label": "REFUTES",
+            "reason": null,
+            "evidence_id": "wiki-en-Taj_Mahal#0",
+            "evidence_title": "Taj Mahal",
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-Taj_Mahal#0",
+                "rerank_score": 3.307657480239868
+              },
+              {
+                "id": "doc-taj#0",
+                "rerank_score": 3.2924869060516357
+              },
+              {
+                "id": "wiki-en-2008_Mumbai_attacks#1",
+                "rerank_score": 2.427281618118286
+              }
+            ]
+          }
+        ]
+      },
+      "on": {
+        "verdict": "FALSE",
+        "note": "",
+        "claims": [
+          {
+            "claim": "Taj Mahal Mumbai mein hai.",
+            "label": "REFUTES",
+            "reason": null,
+            "evidence_id": "wiki-en-Taj_Mahal#0",
+            "evidence_title": "Taj Mahal",
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-Taj_Mahal#0",
+                "rerank_score": 3.307657480239868
+              },
+              {
+                "id": "doc-taj#0",
+                "rerank_score": 3.2924869060516357
+              },
+              {
+                "id": "wiki-en-2008_Mumbai_attacks#1",
+                "rerank_score": 2.427281618118286
+              }
+            ]
+          }
+        ]
+      },
+      "changed": false,
+      "regression": false
+    },
+    {
+      "id": "demo-water",
+      "language": "en",
+      "claim": "Water boils at 50 degrees Celsius at sea level.",
+      "expected_verdict": "FALSE",
+      "off": {
+        "verdict": "FALSE",
+        "note": "",
+        "claims": [
+          {
+            "claim": "Water boils at 50 degrees Celsius at sea level.",
+            "label": "REFUTES",
+            "reason": null,
+            "evidence_id": "doc-water#0",
+            "evidence_title": "Boiling point of water",
+            "retrieved_scores": [
+              {
+                "id": "doc-water#0",
+                "rerank_score": 4.3767242431640625
+              },
+              {
+                "id": "wiki-en-Climate_change#4",
+                "rerank_score": -5.187444686889648
+              },
+              {
+                "id": "wiki-en-Hypertension#0",
+                "rerank_score": -5.7663140296936035
+              }
+            ]
+          }
+        ]
+      },
+      "on": {
+        "verdict": "FALSE",
+        "note": "",
+        "claims": [
+          {
+            "claim": "Water boils at 50 degrees Celsius at sea level.",
+            "label": "REFUTES",
+            "reason": null,
+            "evidence_id": "doc-water#0",
+            "evidence_title": "Boiling point of water",
+            "retrieved_scores": [
+              {
+                "id": "doc-water#0",
+                "rerank_score": 4.3767242431640625
+              },
+              {
+                "id": "wiki-en-Climate_change#4",
+                "rerank_score": -5.187444686889648
+              },
+              {
+                "id": "wiki-en-Hypertension#0",
+                "rerank_score": -5.7663140296936035
+              }
+            ]
+          }
+        ]
+      },
+      "changed": false,
+      "regression": false
+    },
+    {
+      "id": "demo-trump",
+      "language": "en",
+      "claim": "Donald Trump is the prime minister of India.",
+      "off": {
+        "verdict": "FALSE",
+        "note": "",
+        "claims": [
+          {
+            "claim": "Donald Trump is the prime minister of India.",
+            "label": "REFUTES",
+            "reason": null,
+            "evidence_id": "wiki-en-Prime_Minister_of_India#3",
+            "evidence_title": "Prime Minister of India",
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-Prime_Minister_of_India#3",
+                "rerank_score": 5.8330817222595215
+              },
+              {
+                "id": "wiki-en-Prime_Minister_of_India#0",
+                "rerank_score": 3.948119878768921
+              },
+              {
+                "id": "wiki-en-Justin_Trudeau#7",
+                "rerank_score": 1.3420356512069702
+              }
+            ]
+          }
+        ]
+      },
+      "on": {
+        "verdict": "FALSE",
+        "note": "",
+        "claims": [
+          {
+            "claim": "Donald Trump is the prime minister of India.",
+            "label": "REFUTES",
+            "reason": null,
+            "evidence_id": "wiki-en-Prime_Minister_of_India#3",
+            "evidence_title": "Prime Minister of India",
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-Prime_Minister_of_India#3",
+                "rerank_score": 5.8330817222595215
+              },
+              {
+                "id": "wiki-en-Prime_Minister_of_India#0",
+                "rerank_score": 3.948119878768921
+              },
+              {
+                "id": "wiki-en-Justin_Trudeau#7",
+                "rerank_score": 1.3420356512069702
+              }
+            ]
+          }
+        ]
+      },
+      "changed": false,
+      "regression": false
+    }
+  ],
+  "regressions": [],
+  "pipeline_config": {
+    "retrieval": {
+      "corpus": "data/corpus/passages.jsonl",
+      "index_dir": "artifacts/index",
+      "use_bm25": true,
+      "use_dense": true,
+      "dense_model": "intfloat/multilingual-e5-base",
+      "query_prefix": "query: ",
+      "passage_prefix": "passage: ",
+      "use_reranker": true,
+      "min_rerank_score": -0.3697015047073364,
+      "reranker_model": "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1",
+      "reranker_revision": "1427fd652930e4ba29e8149678df786c240d8825",
+      "candidates": 50,
+      "bm25_weight": 1.0,
+      "dense_weight": 1.0
+    },
+    "verifier": {
+      "model_dir": "artifacts/nli_factcheck/best"
+    },
+    "claim_detector": {
+      "model_dir": null,
+      "positive_label": "CHECKWORTHY",
+      "threshold": 0.5
+    },
+    "style": {
+      "model_dir": null
+    },
+    "claims": {
+      "max_claims": 5
+    },
+    "pipeline": {
+      "top_k_evidence": 3,
+      "claim_threshold": 0.6,
+      "rank_decay": 0.7,
+      "style_threshold": 0.7
+    }
+  }
+}

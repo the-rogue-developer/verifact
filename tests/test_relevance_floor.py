@@ -78,3 +78,18 @@ def test_rerank_score_is_distinct_from_a_fusion_score():
 def test_active_floor_requires_reranker():
     with pytest.raises(ValueError, match="requires retrieval.use_reranker"):
         build_pipeline({"retrieval": {"use_reranker": False, "min_rerank_score": 0.0}})
+
+
+def test_factcheck_style_claims_expect_abstention_in_every_language():
+    """The no-evidence claims for the Stage 3b re-check (configs/relevance_factcheck_claims.yaml)
+    are read by scripts/compare_relevance.py: each needs an id and a claim, and UNVERIFIED is
+    the only right answer, since the KB has no evidence for any of them."""
+    from pathlib import Path
+
+    from verifact.config import load_config
+
+    path = Path(__file__).resolve().parents[1] / "configs" / "relevance_factcheck_claims.yaml"
+    claims = load_config(str(path))["demo_claims"]
+    assert len({claim["id"] for claim in claims}) == len(claims) == 8
+    assert all(claim["claim"].strip() and claim["expected_verdict"] == "UNVERIFIED" for claim in claims)
+    assert {claim["language"] for claim in claims} == {"en", "hi", "hi-Latn"}

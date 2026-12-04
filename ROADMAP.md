@@ -132,15 +132,16 @@ Work through the phases in order. Each task has **acceptance criteria**. A task 
 - [x] Run all three T4 seeds and add the full results to `RESULTS.md`, including paired control differences (2026-12-02).
 
 **1.3 Real fact-check training data**
-- Extend `scripts/fetch_factchecks.py` to pull Google Fact Check Tools API results for English and Hindi, with publisher, rating and URL. Map the ratings to S/R with an explicit, configurable mapping table.
-- Add IndicClaimBuster loading behind a flag (the data is gated, so the code must work without it).
-- Build a fact-check-style training set: the claim plus a passage from the fact-check article.
-- Split by **publisher and time**, not randomly, to avoid leakage.
-- ✅ New stage-3 config `configs/nli_factcheck.yaml`; X-Fact 2-way macro-F1 and X-Fact Hindi REFUTES recall are both reported before and after.
+- [x] Extend `scripts/fetch_factchecks.py` to pull Google Fact Check Tools API results for English and Hindi, with publisher, rating and URL. Map the ratings to S/R with an explicit, configurable mapping table.
+- [x] Add IndicClaimBuster loading behind a flag (the data is gated, so the code must work without it).
+- [x] Build a fact-check-style training set: the claim plus a passage from the fact-check article.
+- [x] Split by **publisher and time**, not randomly, to avoid leakage.
+- [x] New stage-3 config `configs/nli_factcheck.yaml`; X-Fact 2-way macro-F1 and X-Fact Hindi REFUTES recall are both reported before and after (2026-12-04). Stage 3 forgot NEI; the Stage 3b rehearsal mix (`configs/nli_factcheck_rehearsal.yaml`) passes all five success criteria on 3 seeds and is the production verifier. The X-Fact gains fail the shuffle check; see `RESULTS.md`.
 
 **1.4 Debiasing data**
 - Generate contrastive pairs: (a) evidence that repeats the claim verbatim and then debunks it, labelled REFUTES; (b) numeric perturbations (changed numbers, dates, units) with the correct label; (c) indirect-denial templates ("no such announcement", "the claim is baseless") labelled REFUTES.
 - Add an evaluation slice for each bias type in `eval/` (overlap-bias slice, numeric slice, denial slice).
+- Teach fact-check-style NEI without the low-overlap shortcut (same-topic, high-overlap unrelated passages). Stage 3b calls only ~10% of fact-check claim + unrelated-passage pairs NEI, and gives verdicts on 75% of the same-topic irrelevant KB passages that pass the relevance floor (see `RESULTS.md`).
 - ✅ The share of SUPPORTS predictions on X-Fact moves toward the gold rate (about 41.5%) without FEVER dev dropping more than 1 point.
 
 **1.5 Retrieval relevance floor**

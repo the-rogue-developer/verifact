@@ -1,0 +1,98 @@
+# Task 1.4 Step A: held-out challenge sets (evaluation only, never trained on).
+#   python scripts/build_challenge_sets.py --config configs/challenge_sets.yaml
+#   python scripts/score_challenge_sets.py --config configs/challenge_sets.yaml
+#
+# Every set is paired: each pair shares one claim (set 1) or one evidence window
+# (sets 2–4), and its two rows carry different labels. A model that reads only the
+# claim, or only one side, cannot tell the two rows apart, so the shortcuts score
+# near chance by construction. The build report shows that they do.
+challenge:
+  collection_config: configs/factcheck_data.yaml
+  collection_dir: data/processed/factchecks/full
+  candidates: data/processed/factchecks/full/article_candidates.jsonl
+  rehearsal_dir: data/processed/factchecks/stage3b     # the Stage 3b mix: checked for leaks, trains the baselines
+  output_dir: data/processed/challenge                 # git-ignored: rows quote publisher text
+  report: results/challenge_sets/build_report.json
+  seed: 2026
+
+  # Set 1: a test-period claim with (a) its own screened evidence (SUPPORTS or REFUTES) and
+  # (b) a window from a DIFFERENT test-period article about the same people or event (NEI).
+  same_topic:
+    pairs: {en: 125, hi: 75}         # each pair = 2 rows; S and R claims alternate
+    bm25_candidates: 80              # retrieved before filtering
+    bm25_top_k: 10                   # donor windows must rank in the top 10 after filtering
+    min_shared_topics: 2             # claim topic words (names, places, events) found in the donor window
+    max_claim_similarity: 0.5        # donor article's claim vs this claim: above this it may be a second check of the same rumour
+    max_topic_jaccard: 0.5
+    # Donor articles that may check the same rumour are excluded: similar own claim, similar headline
+    # (the corrected title), or a shared post/video ID in the stored text. Changing this list makes
+    # --reuse same_topic refuse the old file.
+    same_story_checks: [article_claim, headline, media_id]
+    overlap_tolerance: 0.15          # |overlap(NEI window) - overlap(own evidence)| per pair
+    candidates_per_claim: 3          # closest-overlap windows sent to the NLI screen
+    neutral_min: 0.90                # independent NLI neutral probability
+    chunk: 120                       # claims scored per NLI batch
+
+  # Set 2: a SUPPORTS pair with a number the evidence confirms, and a copy with that number
+  # changed (REFUTES). In rewrite_share of the pairs the SUPPORTS row writes the same value
+  # another way (another script, scale or word), so "claim number not in evidence" fails.
+  numbers:
+    pairs: {en: 125, hi: 75}
+    rewrite_share: 0.25
+    year_shift: [3, 30]
+    min_year: 1800
+    max_year: 2026
+    count_factors: [2, 3, 4, 5, 10]
+    attempts: 6
+    hedges:
+      before: [over, about, around, nearly, almost, at least, more than, less than, under, up to, approximately,
+               roughly, upto, "लगभग", "करीब", "क़रीब", "कम से कम", "तकरीबन", "क़रीबन"]
+      after: [or more, plus, "से अधिक", "से ज्यादा", "से ज़्यादा", "से कम", "तक", "के करीब", "के आसपास"]
+
+  # Sets 3 and 4: the contrastive screen from Task 1.3 (original claim REFUTES and its corrected
+  # statement SUPPORTS on the SAME window; NLI contradiction/entailment, near-copy rule, claim
+  # quality rules), run only on windows that show the pattern. One pair per article; set 4
+  # takes precedence, so the two sets are disjoint. 2-way: NEI in this style is set 1.
+  denial:
+    pairs: {en: 90, hi: 60}
+    patterns:
+      - "no such (?:announcement|order|decision|notice|notification|circular|scheme|statement|report|incident|law|rule|plan|policy|move|directive|instruction|guideline|programme|program|event|proposal)"
+      - "(?:has|have|had|did|does|do|is|was|were|has been|have been) not (?:\\S+ )?(?:announced|issued|made|released|declared|passed|approved|introduced|launched|ordered|said|stated|proposed|implemented|mandated|banned|taken|reported)"
+      - "(?:hasn t|haven t|didn t|doesn t|isn t|wasn t) (?:\\S+ )?(?:announced|issued|made|released|declared|passed|approved|introduced|launched|ordered|said|proposed|banned|taken|reported)"
+      - "no (?:official |formal |such |government )?(?:announcement|order|notification|circular|statement|decision|notice|directive|confirmation)"
+      - "baseless|unfounded|no truth|no basis"
+      - "(?:denied|refuted|dismissed|rejected) (?:the|these|such|this|that|all) (?:claim|claims|report|reports|rumour|rumours|rumor|rumors|news|allegation|allegations)"
+      - "there (?:is|was|are|were) no (?:such|official)"
+      - "no (?:credible |official |media |news )*(?:reports?|records?|evidence|information|mention) (?:of|that|about|regarding|suggesting|to suggest|confirm|confirming)"
+      - "कोई (?:भी )?(?:घोषणा|आदेश|फैसला|फ़ैसला|निर्णय|सूचना|अधिसूचना|नोटिफिकेशन|योजना|बयान|प्रस्ताव|नियम|कानून|क़ानून|जानकारी|खबर|ख़बर|रिपोर्ट|सबूत|प्रमाण) नहीं"
+      - "(?:ऐसी|ऐसा|ऐसे) (?:कोई|किसी)"
+      - "(?:घोषणा|ऐलान) नहीं (?:की|किया)"
+      - "निराधार|बेबुनियाद|आधारहीन"
+      - "(?:खंडन|इनकार|इंकार) (?:किया|कर)"
+  repeat_debunk:
+    pairs: {en: 90, hi: 60}
+    min_coverage: 0.6                # a sentence restates the claim: it holds this share of the claim's content words
+    contrast: ["but", "however", "whereas", "while", "though", "लेकिन", "जबकि", "हालांकि", "हालाँकि", "परंतु", "बल्कि", "मगर"]
+    debunk:                          # verdicts, denials and explicit corrections, not generic cues
+      - "false|fake|misleading|baseless|hoax|untrue|debunked|fabricated|not true|not real|edited|morphed|doctored|ai generated|unrelated"
+      - "actually|in fact|in reality|instead|rather"
+      - "(?:is|was|are|were|does|did) not"
+      - "गलत|ग़लत|फर्जी|फ़र्ज़ी|फेक|भ्रामक|झूठा|झूठी|झूठे|अफवाह|अफ़वाह|एडिटेड|एडिट"
+      - "असल में|वास्तव में|सच्चाई|बल्कि"
+      - "नहीं (?:है|हैं|था|थी|थे)"
+
+  spotcheck:
+    rows: {same_topic: 40, denial: 20, repeat_debunk: 20}   # set 1: NEI rows; sets 3–4: whole pairs
+    output: data/processed/challenge/spotcheck_stepA.csv
+    go_rule: 0.90
+
+  baselines:
+    cv_folds: 5                      # cross-validation inside each set, grouped by pair
+    tfidf: {max_features: 50000, C: 4.0}
+
+scoring:
+  claim_threshold: 0.6               # pipeline.claim_threshold: a verdict needs this probability
+  models:
+    stage3b_seed2026: artifacts/nli_factcheck/best
+    task12_hindi_seed2026: artifacts/nli_task12_seed2026
+  output: results/challenge_sets/before.json

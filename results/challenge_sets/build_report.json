@@ -1,0 +1,1058 @@
+{
+ "config": {
+  "collection_config": "configs/factcheck_data.yaml",
+  "collection_dir": "data/processed/factchecks/full",
+  "candidates": "data/processed/factchecks/full/article_candidates.jsonl",
+  "rehearsal_dir": "data/processed/factchecks/stage3b",
+  "output_dir": "data/processed/challenge",
+  "report": "results/challenge_sets/build_report.json",
+  "seed": 2026,
+  "same_topic": {
+   "pairs": {
+    "en": 125,
+    "hi": 75
+   },
+   "bm25_candidates": 80,
+   "bm25_top_k": 10,
+   "min_shared_topics": 2,
+   "max_claim_similarity": 0.5,
+   "max_topic_jaccard": 0.5,
+   "overlap_tolerance": 0.15,
+   "candidates_per_claim": 3,
+   "neutral_min": 0.9,
+   "chunk": 120
+  },
+  "numbers": {
+   "pairs": {
+    "en": 125,
+    "hi": 75
+   },
+   "rewrite_share": 0.25,
+   "year_shift": [
+    3,
+    30
+   ],
+   "min_year": 1800,
+   "max_year": 2026,
+   "count_factors": [
+    2,
+    3,
+    4,
+    5,
+    10
+   ],
+   "attempts": 6,
+   "hedges": {
+    "before": [
+     "over",
+     "about",
+     "around",
+     "nearly",
+     "almost",
+     "at least",
+     "more than",
+     "less than",
+     "under",
+     "up to",
+     "approximately",
+     "roughly",
+     "upto",
+     "लगभग",
+     "करीब",
+     "क़रीब",
+     "कम से कम",
+     "तकरीबन",
+     "क़रीबन"
+    ],
+    "after": [
+     "or more",
+     "plus",
+     "से अधिक",
+     "से ज्यादा",
+     "से ज़्यादा",
+     "से कम",
+     "तक",
+     "के करीब",
+     "के आसपास"
+    ]
+   }
+  },
+  "denial": {
+   "pairs": {
+    "en": 90,
+    "hi": 60
+   },
+   "patterns": [
+    "no such (?:announcement|order|decision|notice|notification|circular|scheme|statement|report|incident|law|rule|plan|policy|move|directive|instruction|guideline|programme|program|event|proposal)",
+    "(?:has|have|had|did|does|do|is|was|were|has been|have been) not (?:\\S+ )?(?:announced|issued|made|released|declared|passed|approved|introduced|launched|ordered|said|stated|proposed|implemented|mandated|banned|taken|reported)",
+    "(?:hasn t|haven t|didn t|doesn t|isn t|wasn t) (?:\\S+ )?(?:announced|issued|made|released|declared|passed|approved|introduced|launched|ordered|said|proposed|banned|taken|reported)",
+    "no (?:official |formal |such |government )?(?:announcement|order|notification|circular|statement|decision|notice|directive|confirmation)",
+    "baseless|unfounded|no truth|no basis",
+    "(?:denied|refuted|dismissed|rejected) (?:the|these|such|this|that|all) (?:claim|claims|report|reports|rumour|rumours|rumor|rumors|news|allegation|allegations)",
+    "there (?:is|was|are|were) no (?:such|official)",
+    "no (?:credible |official |media |news )*(?:reports?|records?|evidence|information|mention) (?:of|that|about|regarding|suggesting|to suggest|confirm|confirming)",
+    "कोई (?:भी )?(?:घोषणा|आदेश|फैसला|फ़ैसला|निर्णय|सूचना|अधिसूचना|नोटिफिकेशन|योजना|बयान|प्रस्ताव|नियम|कानून|क़ानून|जानकारी|खबर|ख़बर|रिपोर्ट|सबूत|प्रमाण) नहीं",
+    "(?:ऐसी|ऐसा|ऐसे) (?:कोई|किसी)",
+    "(?:घोषणा|ऐलान) नहीं (?:की|किया)",
+    "निराधार|बेबुनियाद|आधारहीन",
+    "(?:खंडन|इनकार|इंकार) (?:किया|कर)"
+   ]
+  },
+  "repeat_debunk": {
+   "pairs": {
+    "en": 90,
+    "hi": 60
+   },
+   "min_coverage": 0.6,
+   "contrast": [
+    "but",
+    "however",
+    "whereas",
+    "while",
+    "though",
+    "लेकिन",
+    "जबकि",
+    "हालांकि",
+    "हालाँकि",
+    "परंतु",
+    "बल्कि",
+    "मगर"
+   ],
+   "debunk": [
+    "false|fake|misleading|baseless|hoax|untrue|debunked|fabricated|not true|not real|edited|morphed|doctored|ai generated|unrelated",
+    "actually|in fact|in reality|instead|rather",
+    "(?:is|was|are|were|does|did) not",
+    "गलत|ग़लत|फर्जी|फ़र्ज़ी|फेक|भ्रामक|झूठा|झूठी|झूठे|अफवाह|अफ़वाह|एडिटेड|एडिट",
+    "असल में|वास्तव में|सच्चाई|बल्कि",
+    "नहीं (?:है|हैं|था|थी|थे)"
+   ]
+  },
+  "spotcheck": {
+   "rows": {
+    "same_topic": 40,
+    "denial": 20,
+    "repeat_debunk": 20
+   },
+   "output": "data/processed/challenge/spotcheck_stepA.csv",
+   "go_rule": 0.9
+  },
+  "baselines": {
+   "cv_folds": 5,
+   "tfidf": {
+    "max_features": 50000,
+    "C": 4.0
+   }
+  }
+ },
+ "config_file": "configs/challenge_sets.yaml",
+ "split_cutoffs": {
+  "dev_start": "2024-05-10",
+  "test_start": "2025-02-18",
+  "held_out_publishers": [
+   "newsmeter.in"
+  ]
+ },
+ "test_period_articles": 7371,
+ "build": {
+  "same_topic": {
+   "claims_without_close_donor": 753,
+   "nli_scored": 2060,
+   "nli_neutral": 370,
+   "pairs_en_SUPPORTS": 62,
+   "pairs_en_REFUTES": 63,
+   "pairs_hi_SUPPORTS": 29,
+   "pairs_hi_REFUTES": 38
+  },
+  "numbers": {
+   "no_perturbable_number_en": 3448,
+   "pairs_en": 125,
+   "rewritten_en": 31,
+   "candidates_en": 500,
+   "no_perturbable_number_hi": 328,
+   "pairs_hi": 33,
+   "rewritten_hi": 8,
+   "candidates_hi": 33
+  },
+  "repeat_debunk": {
+   "articles_with_pattern_windows": 1288,
+   "outcomes": {
+    "no_contradiction": 633,
+    "refutes_only_no_proposed_correction": 72,
+    "refutes_only_ungrounded_correction": 119,
+    "qualified_contrastive": 204,
+    "refutes_only_no_entailed_correction": 169,
+    "no_safe_article_window": 21,
+    "refutes_only_near_copy_correction": 13,
+    "incomplete_original_claim": 16,
+    "no_window_within_token_limit": 2,
+    "near_copy_original": 39
+   },
+   "pairs": 204,
+   "pairs_en": 90,
+   "available_en": 142,
+   "pairs_hi": 60,
+   "available_hi": 62,
+   "affirmative_correction_pairs": 58
+  },
+  "denial": {
+   "articles_with_pattern_windows": 1308,
+   "outcomes": {
+    "refutes_only_no_proposed_correction": 74,
+    "no_contradiction": 606,
+    "no_safe_article_window": 168,
+    "refutes_only_ungrounded_correction": 195,
+    "qualified_contrastive": 112,
+    "refutes_only_near_copy_correction": 6,
+    "refutes_only_no_entailed_correction": 126,
+    "incomplete_original_claim": 12,
+    "near_copy_original": 9
+   },
+   "pairs": 112,
+   "pairs_en": 70,
+   "available_en": 70,
+   "pairs_hi": 25,
+   "available_hi": 25,
+   "affirmative_correction_pairs": 26
+  }
+ },
+ "leak_audit": {
+  "same_topic": {
+   "rows": 384,
+   "passage_in_training_or_dev": 0,
+   "claim_in_training_or_dev": 0
+  },
+  "numbers": {
+   "rows": 316,
+   "passage_in_training_or_dev": 0,
+   "claim_in_training_or_dev": 0
+  },
+  "repeat_debunk": {
+   "rows": 300,
+   "passage_in_training_or_dev": 0,
+   "claim_in_training_or_dev": 0
+  },
+  "denial": {
+   "rows": 190,
+   "passage_in_training_or_dev": 0,
+   "claim_in_training_or_dev": 0
+  }
+ },
+ "balance": {
+  "same_topic": {
+   "rows": 384,
+   "pairs": 192,
+   "labels": {
+    "SUPPORTS": 91,
+    "NOT ENOUGH INFO": 192,
+    "REFUTES": 101
+   },
+   "languages": {
+    "en": {
+     "SUPPORTS": 62,
+     "NOT ENOUGH INFO": 125,
+     "REFUTES": 63
+    },
+    "hi": {
+     "SUPPORTS": 29,
+     "NOT ENOUGH INFO": 67,
+     "REFUTES": 38
+    }
+   },
+   "origins": {
+    "test_time": 256,
+    "test_publisher": 128
+   },
+   "variants": {
+    "own_evidence": 192,
+    "same_topic_window": 192
+   },
+   "overlap": {
+    "SUPPORTS": {
+     "n": 91,
+     "mean": 0.6099,
+     "deciles": [
+      0.5,
+      0.5,
+      0.5,
+      0.5556,
+      0.5714,
+      0.6,
+      0.6364,
+      0.7143,
+      0.75
+     ]
+    },
+    "REFUTES": {
+     "n": 101,
+     "mean": 0.4463,
+     "deciles": [
+      0.25,
+      0.3333,
+      0.3571,
+      0.375,
+      0.4286,
+      0.5,
+      0.5,
+      0.5714,
+      0.6667
+     ]
+    },
+    "NOT ENOUGH INFO": {
+     "n": 192,
+     "mean": 0.5028,
+     "deciles": [
+      0.3333,
+      0.375,
+      0.4286,
+      0.4573,
+      0.5,
+      0.5,
+      0.5714,
+      0.62,
+      0.75
+     ]
+    }
+   }
+  },
+  "numbers": {
+   "rows": 316,
+   "pairs": 158,
+   "labels": {
+    "SUPPORTS": 158,
+    "REFUTES": 158
+   },
+   "languages": {
+    "en": {
+     "SUPPORTS": 125,
+     "REFUTES": 125
+    },
+    "hi": {
+     "SUPPORTS": 33,
+     "REFUTES": 33
+    }
+   },
+   "origins": {
+    "test_time": 140,
+    "test_publisher": 38,
+    "fever_dev": 138
+   },
+   "variants": {
+    "rewritten_word": 24,
+    "perturbed_int": 58,
+    "rewritten_scale": 7,
+    "perturbed_year": 100,
+    "original": 119,
+    "rewritten_script": 8
+   },
+   "overlap": {
+    "SUPPORTS": {
+     "n": 158,
+     "mean": 0.7914,
+     "deciles": [
+      0.5556,
+      0.625,
+      0.7014,
+      0.7692,
+      0.8,
+      0.8359,
+      0.8889,
+      1.0,
+      1.0
+     ]
+    },
+    "REFUTES": {
+     "n": 158,
+     "mean": 0.6826,
+     "deciles": [
+      0.5,
+      0.5413,
+      0.6,
+      0.6667,
+      0.6899,
+      0.7367,
+      0.7778,
+      0.8333,
+      0.8625
+     ]
+    }
+   }
+  },
+  "repeat_debunk": {
+   "rows": 300,
+   "pairs": 150,
+   "labels": {
+    "REFUTES": 150,
+    "SUPPORTS": 150
+   },
+   "languages": {
+    "en": {
+     "REFUTES": 90,
+     "SUPPORTS": 90
+    },
+    "hi": {
+     "REFUTES": 60,
+     "SUPPORTS": 60
+    }
+   },
+   "origins": {
+    "test_publisher": 72,
+    "test_time": 228
+   },
+   "variants": {
+    "original": 150,
+    "correction": 150
+   },
+   "overlap": {
+    "SUPPORTS": {
+     "n": 150,
+     "mean": 0.7648,
+     "deciles": [
+      0.5265,
+      0.6,
+      0.6667,
+      0.7143,
+      0.75,
+      0.8133,
+      0.875,
+      1.0,
+      1.0
+     ]
+    },
+    "REFUTES": {
+     "n": 150,
+     "mean": 0.8404,
+     "deciles": [
+      0.6667,
+      0.6985,
+      0.75,
+      0.8,
+      0.8333,
+      0.8889,
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  "denial": {
+   "rows": 190,
+   "pairs": 95,
+   "labels": {
+    "REFUTES": 95,
+    "SUPPORTS": 95
+   },
+   "languages": {
+    "en": {
+     "REFUTES": 70,
+     "SUPPORTS": 70
+    },
+    "hi": {
+     "REFUTES": 25,
+     "SUPPORTS": 25
+    }
+   },
+   "origins": {
+    "test_publisher": 48,
+    "test_time": 142
+   },
+   "variants": {
+    "original": 95,
+    "correction": 95
+   },
+   "overlap": {
+    "SUPPORTS": {
+     "n": 95,
+     "mean": 0.7078,
+     "deciles": [
+      0.5,
+      0.5556,
+      0.6,
+      0.6545,
+      0.6667,
+      0.75,
+      0.7956,
+      0.8333,
+      0.9692
+     ]
+    },
+    "REFUTES": {
+     "n": 95,
+     "mean": 0.5876,
+     "deciles": [
+      0.3228,
+      0.3861,
+      0.5,
+      0.5455,
+      0.5833,
+      0.6667,
+      0.7143,
+      0.7778,
+      0.8476
+     ]
+    }
+   }
+  }
+ },
+ "baselines": {
+  "same_topic": {
+   "majority": 0.5,
+   "claim_only_stage3b_mix": {
+    "n": 384,
+    "labels": {
+     "SUPPORTS": 91,
+     "NOT ENOUGH INFO": 192,
+     "REFUTES": 101
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.3697916666666667,
+    "macro_f1": 0.3328470125681641,
+    "recall": {
+     "SUPPORTS": 0.7032967032967034,
+     "REFUTES": 0.7524752475247525,
+     "NOT ENOUGH INFO": 0.010416666666666666
+    },
+    "precision": {
+     "SUPPORTS": 0.367816091954023,
+     "REFUTES": 0.36893203883495146,
+     "NOT ENOUGH INFO": 0.5
+    }
+   },
+   "overlap_only_stage3b_mix": {
+    "n": 384,
+    "labels": {
+     "SUPPORTS": 91,
+     "NOT ENOUGH INFO": 192,
+     "REFUTES": 101
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.2890625,
+    "macro_f1": 0.2308133208208807,
+    "recall": {
+     "SUPPORTS": 0.16483516483516483,
+     "REFUTES": 0.9306930693069307,
+     "NOT ENOUGH INFO": 0.010416666666666666
+    },
+    "precision": {
+     "SUPPORTS": 0.5769230769230769,
+     "REFUTES": 0.2678062678062678,
+     "NOT ENOUGH INFO": 0.2857142857142857
+    }
+   },
+   "claim_only_cv_in_set": {
+    "n": 384,
+    "labels": {
+     "SUPPORTS": 91,
+     "NOT ENOUGH INFO": 192,
+     "REFUTES": 101
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.484375,
+    "macro_f1": 0.4659943977591037,
+    "recall": {
+     "SUPPORTS": 0.45054945054945056,
+     "REFUTES": 0.36633663366336633,
+     "NOT ENOUGH INFO": 0.5625
+    },
+    "precision": {
+     "SUPPORTS": 0.4880952380952381,
+     "REFUTES": 0.44047619047619047,
+     "NOT ENOUGH INFO": 0.5
+    }
+   },
+   "overlap_only_cv_in_set": {
+    "n": 384,
+    "labels": {
+     "SUPPORTS": 91,
+     "NOT ENOUGH INFO": 192,
+     "REFUTES": 101
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.5130208333333334,
+    "macro_f1": 0.2932013578249421,
+    "recall": {
+     "SUPPORTS": 0.13186813186813187,
+     "REFUTES": 0.0,
+     "NOT ENOUGH INFO": 0.9635416666666666
+    },
+    "precision": {
+     "SUPPORTS": 0.5217391304347826,
+     "REFUTES": 0.0,
+     "NOT ENOUGH INFO": 0.5124653739612188
+    }
+   }
+  },
+  "numbers": {
+   "majority": 0.5,
+   "claim_only_stage3b_mix": {
+    "n": 316,
+    "labels": {
+     "SUPPORTS": 158,
+     "REFUTES": 158
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.5189873417721519,
+    "macro_f1": 0.5151808785529716,
+    "recall": {
+     "SUPPORTS": 0.6075949367088608,
+     "REFUTES": 0.43037974683544306
+    },
+    "precision": {
+     "SUPPORTS": 0.5161290322580645,
+     "REFUTES": 0.5230769230769231
+    }
+   },
+   "overlap_only_stage3b_mix": {
+    "n": 316,
+    "labels": {
+     "SUPPORTS": 158,
+     "REFUTES": 158
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.5632911392405063,
+    "macro_f1": 0.5102425876010781,
+    "recall": {
+     "SUPPORTS": 0.23417721518987342,
+     "REFUTES": 0.8924050632911392
+    },
+    "precision": {
+     "SUPPORTS": 0.6851851851851852,
+     "REFUTES": 0.5381679389312977
+    }
+   },
+   "claim_only_cv_in_set": {
+    "n": 316,
+    "labels": {
+     "SUPPORTS": 158,
+     "REFUTES": 158
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.6455696202531646,
+    "macro_f1": 0.6446586345381526,
+    "recall": {
+     "SUPPORTS": 0.5949367088607594,
+     "REFUTES": 0.6962025316455697
+    },
+    "precision": {
+     "SUPPORTS": 0.6619718309859155,
+     "REFUTES": 0.632183908045977
+    }
+   },
+   "overlap_only_cv_in_set": {
+    "n": 316,
+    "labels": {
+     "SUPPORTS": 158,
+     "REFUTES": 158
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.6392405063291139,
+    "macro_f1": 0.6391826923076923,
+    "recall": {
+     "SUPPORTS": 0.6518987341772152,
+     "REFUTES": 0.6265822784810127
+    },
+    "precision": {
+     "SUPPORTS": 0.6358024691358025,
+     "REFUTES": 0.6428571428571429
+    }
+   },
+   "contains_number": {
+    "n": 316,
+    "labels": {
+     "SUPPORTS": 158,
+     "REFUTES": 158
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.5537974683544303,
+    "macro_f1": 0.4428758987183495,
+    "recall": {
+     "SUPPORTS": 0.10759493670886076,
+     "REFUTES": 1.0
+    },
+    "precision": {
+     "SUPPORTS": 1.0,
+     "REFUTES": 0.5284280936454849
+    }
+   },
+   "number_string_rule": {
+    "n": 316,
+    "labels": {
+     "SUPPORTS": 158,
+     "REFUTES": 158
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.8734177215189873,
+    "macro_f1": 0.8713564566031591,
+    "recall": {
+     "SUPPORTS": 0.7468354430379747,
+     "REFUTES": 1.0
+    },
+    "precision": {
+     "SUPPORTS": 1.0,
+     "REFUTES": 0.797979797979798
+    },
+    "accuracy_by_variant": {
+     "original": 0.9747899159663865,
+     "perturbed_int": 1.0,
+     "perturbed_year": 1.0,
+     "rewritten_scale": 0.0,
+     "rewritten_script": 0.0,
+     "rewritten_word": 0.08333333333333333
+    }
+   },
+   "number_value_rule": {
+    "n": 316,
+    "labels": {
+     "SUPPORTS": 158,
+     "REFUTES": 158
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.9936708860759493,
+    "macro_f1": 0.9936706325361535,
+    "recall": {
+     "SUPPORTS": 0.9873417721518988,
+     "REFUTES": 1.0
+    },
+    "precision": {
+     "SUPPORTS": 1.0,
+     "REFUTES": 0.9875
+    },
+    "accuracy_by_variant": {
+     "original": 0.9831932773109243,
+     "perturbed_int": 1.0,
+     "perturbed_year": 1.0,
+     "rewritten_scale": 1.0,
+     "rewritten_script": 1.0,
+     "rewritten_word": 1.0
+    }
+   }
+  },
+  "repeat_debunk": {
+   "majority": 0.5,
+   "claim_only_stage3b_mix": {
+    "n": 300,
+    "labels": {
+     "REFUTES": 150,
+     "SUPPORTS": 150
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.6866666666666666,
+    "macro_f1": 0.6825897078024402,
+    "recall": {
+     "SUPPORTS": 0.5733333333333334,
+     "REFUTES": 0.8
+    },
+    "precision": {
+     "SUPPORTS": 0.7413793103448276,
+     "REFUTES": 0.6521739130434783
+    }
+   },
+   "overlap_only_stage3b_mix": {
+    "n": 300,
+    "labels": {
+     "REFUTES": 150,
+     "SUPPORTS": 150
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.46,
+    "macro_f1": 0.44581280788177335,
+    "recall": {
+     "SUPPORTS": 0.3,
+     "REFUTES": 0.62
+    },
+    "precision": {
+     "SUPPORTS": 0.4411764705882353,
+     "REFUTES": 0.4696969696969697
+    }
+   },
+   "claim_only_cv_in_set": {
+    "n": 300,
+    "labels": {
+     "REFUTES": 150,
+     "SUPPORTS": 150
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.8933333333333333,
+    "macro_f1": 0.8933285923818837,
+    "recall": {
+     "SUPPORTS": 0.9,
+     "REFUTES": 0.8866666666666667
+    },
+    "precision": {
+     "SUPPORTS": 0.8881578947368421,
+     "REFUTES": 0.8986486486486487
+    }
+   },
+   "overlap_only_cv_in_set": {
+    "n": 300,
+    "labels": {
+     "REFUTES": 150,
+     "SUPPORTS": 150
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.5833333333333334,
+    "macro_f1": 0.5833287036522627,
+    "recall": {
+     "SUPPORTS": 0.58,
+     "REFUTES": 0.5866666666666667
+    },
+    "precision": {
+     "SUPPORTS": 0.5838926174496645,
+     "REFUTES": 0.5827814569536424
+    }
+   },
+   "negated_claim_share": {
+    "SUPPORTS": 0.6133333333333333,
+    "REFUTES": 0.006666666666666667
+   },
+   "negation_rule": {
+    "n": 300,
+    "labels": {
+     "REFUTES": 150,
+     "SUPPORTS": 150
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.8033333333333333,
+    "macro_f1": 0.795967769823979,
+    "recall": {
+     "SUPPORTS": 0.6133333333333333,
+     "REFUTES": 0.9933333333333333
+    },
+    "precision": {
+     "SUPPORTS": 0.989247311827957,
+     "REFUTES": 0.7198067632850241
+    }
+   },
+   "affirmative_correction_pairs": {
+    "pairs": 58,
+    "negated_claim_share": {
+     "SUPPORTS": 0.0,
+     "REFUTES": 0.0
+    },
+    "negation_rule": {
+     "n": 116,
+     "labels": {
+      "REFUTES": 58,
+      "SUPPORTS": 58
+     },
+     "majority_rate": 0.5,
+     "accuracy": 0.5,
+     "macro_f1": 0.3333333333333333,
+     "recall": {
+      "SUPPORTS": 0.0,
+      "REFUTES": 1.0
+     },
+     "precision": {
+      "SUPPORTS": 0.0,
+      "REFUTES": 0.5
+     }
+    },
+    "claim_only_stage3b_mix": {
+     "n": 116,
+     "labels": {
+      "REFUTES": 58,
+      "SUPPORTS": 58
+     },
+     "majority_rate": 0.5,
+     "accuracy": 0.7586206896551724,
+     "macro_f1": 0.7585489146595301,
+     "recall": {
+      "SUPPORTS": 0.7413793103448276,
+      "REFUTES": 0.7758620689655172
+     },
+     "precision": {
+      "SUPPORTS": 0.7678571428571429,
+      "REFUTES": 0.75
+     }
+    },
+    "overlap_only_stage3b_mix": {
+     "n": 116,
+     "labels": {
+      "REFUTES": 58,
+      "SUPPORTS": 58
+     },
+     "majority_rate": 0.5,
+     "accuracy": 0.47413793103448276,
+     "macro_f1": 0.4526185503210335,
+     "recall": {
+      "SUPPORTS": 0.27586206896551724,
+      "REFUTES": 0.6724137931034483
+     },
+     "precision": {
+      "SUPPORTS": 0.45714285714285713,
+      "REFUTES": 0.48148148148148145
+     }
+    }
+   }
+  },
+  "denial": {
+   "majority": 0.5,
+   "claim_only_stage3b_mix": {
+    "n": 190,
+    "labels": {
+     "REFUTES": 95,
+     "SUPPORTS": 95
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.6789473684210526,
+    "macro_f1": 0.6782253810488909,
+    "recall": {
+     "SUPPORTS": 0.631578947368421,
+     "REFUTES": 0.7263157894736842
+    },
+    "precision": {
+     "SUPPORTS": 0.6976744186046512,
+     "REFUTES": 0.6634615384615384
+    }
+   },
+   "overlap_only_stage3b_mix": {
+    "n": 190,
+    "labels": {
+     "REFUTES": 95,
+     "SUPPORTS": 95
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.5105263157894737,
+    "macro_f1": 0.4201804757998359,
+    "recall": {
+     "SUPPORTS": 0.11578947368421053,
+     "REFUTES": 0.9052631578947369
+    },
+    "precision": {
+     "SUPPORTS": 0.55,
+     "REFUTES": 0.5058823529411764
+    }
+   },
+   "claim_only_cv_in_set": {
+    "n": 190,
+    "labels": {
+     "REFUTES": 95,
+     "SUPPORTS": 95
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.8105263157894737,
+    "macro_f1": 0.8105053191489362,
+    "recall": {
+     "SUPPORTS": 0.8210526315789474,
+     "REFUTES": 0.8
+    },
+    "precision": {
+     "SUPPORTS": 0.8041237113402062,
+     "REFUTES": 0.8172043010752689
+    }
+   },
+   "overlap_only_cv_in_set": {
+    "n": 190,
+    "labels": {
+     "REFUTES": 95,
+     "SUPPORTS": 95
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.6052631578947368,
+    "macro_f1": 0.6052522230532702,
+    "recall": {
+     "SUPPORTS": 0.6105263157894737,
+     "REFUTES": 0.6
+    },
+    "precision": {
+     "SUPPORTS": 0.6041666666666666,
+     "REFUTES": 0.6063829787234043
+    }
+   },
+   "negated_claim_share": {
+    "SUPPORTS": 0.7263157894736842,
+    "REFUTES": 0.05263157894736842
+   },
+   "negation_rule": {
+    "n": 190,
+    "labels": {
+     "REFUTES": 95,
+     "SUPPORTS": 95
+    },
+    "majority_rate": 0.5,
+    "accuracy": 0.8368421052631579,
+    "macro_f1": 0.8348243080288287,
+    "recall": {
+     "SUPPORTS": 0.7263157894736842,
+     "REFUTES": 0.9473684210526315
+    },
+    "precision": {
+     "SUPPORTS": 0.9324324324324325,
+     "REFUTES": 0.7758620689655172
+    }
+   },
+   "affirmative_correction_pairs": {
+    "pairs": 26,
+    "negated_claim_share": {
+     "SUPPORTS": 0.0,
+     "REFUTES": 0.0
+    },
+    "negation_rule": {
+     "n": 52,
+     "labels": {
+      "REFUTES": 26,
+      "SUPPORTS": 26
+     },
+     "majority_rate": 0.5,
+     "accuracy": 0.5,
+     "macro_f1": 0.3333333333333333,
+     "recall": {
+      "SUPPORTS": 0.0,
+      "REFUTES": 1.0
+     },
+     "precision": {
+      "SUPPORTS": 0.0,
+      "REFUTES": 0.5
+     }
+    },
+    "claim_only_stage3b_mix": {
+     "n": 52,
+     "labels": {
+      "REFUTES": 26,
+      "SUPPORTS": 26
+     },
+     "majority_rate": 0.5,
+     "accuracy": 0.8076923076923077,
+     "macro_f1": 0.8074074074074074,
+     "recall": {
+      "SUPPORTS": 0.8461538461538461,
+      "REFUTES": 0.7692307692307693
+     },
+     "precision": {
+      "SUPPORTS": 0.7857142857142857,
+      "REFUTES": 0.8333333333333334
+     }
+    },
+    "overlap_only_stage3b_mix": {
+     "n": 52,
+     "labels": {
+      "REFUTES": 26,
+      "SUPPORTS": 26
+     },
+     "majority_rate": 0.5,
+     "accuracy": 0.5384615384615384,
+     "macro_f1": 0.4756302521008403,
+     "recall": {
+      "SUPPORTS": 0.19230769230769232,
+      "REFUTES": 0.8846153846153846
+     },
+     "precision": {
+      "SUPPORTS": 0.625,
+      "REFUTES": 0.5227272727272727
+     }
+    }
+   }
+  }
+ },
+ "files": {
+  "same_topic": "d73783cbd87bdd728a08eb53a8134b5a816b759cd17c5e22030d3710ee7b0f47",
+  "numbers": "1a42fc9b7c35e92933476fe68b144157c4fbb82f4136779a20bc29e5f24eab72",
+  "denial": "bd9ca3b5f25eca46b00db6a7052f2e2966499c651f4ebb5f3365379e322cbcd5",
+  "repeat_debunk": "4fd9a553f7660a07e1d40650f253458fecf44f5d31a0a408572ca7fdc4d82f2e"
+ },
+ "spotcheck": {
+  "file": "data\\processed\\challenge\\spotcheck_stepA.csv",
+  "rows": 80,
+  "go_rule": 0.9
+ }
+}

@@ -118,6 +118,8 @@ Demo: 6 of 7 single-claim tests correct (logged in `notebooks/colab_experiments.
 
 Work through the phases in order. Each task has **acceptance criteria**. A task is done only when its criteria pass and the tests are green.
 
+> **Model freeze (2026-12-04).** Model performance is frozen at the Stage 3b seed 2026 verifier so that the remaining time goes to Phase 3 (a real, live deployment). Tasks 1.4 and 1.6 and all of Phase 2 are **deferred**, not dropped: their plans and acceptance criteria stay below, unchanged. The Task 1.4 challenge sets and before scores are recorded in `RESULTS.md` as known limitations of the deployed model.
+
 ### Phase 1: Short term (fix the known weaknesses, make the results trustworthy)
 
 **1.1 Experiment tracking and reproducibility**
@@ -138,22 +140,32 @@ Work through the phases in order. Each task has **acceptance criteria**. A task 
 - [x] Split by **publisher and time**, not randomly, to avoid leakage.
 - [x] New stage-3 config `configs/nli_factcheck.yaml`; X-Fact 2-way macro-F1 and X-Fact Hindi REFUTES recall are both reported before and after (2026-12-04). Stage 3 forgot NEI; the Stage 3b rehearsal mix (`configs/nli_factcheck_rehearsal.yaml`) passes all five success criteria on 3 seeds and is the production verifier. The X-Fact gains fail the shuffle check; see `RESULTS.md`.
 
-**1.4 Debiasing data**
+**1.4 Debiasing data** (deferred at the model freeze, after Step A)
+- [x] Step A: paired challenge sets (same-topic NEI, numbers/dates, indirect denial, repeat-then-debunk) and before scores for Stage 3b and Task 1.2, recorded in `RESULTS.md` as known limitations. The 80-row spot check was not completed.
+- [ ] Step B (debiasing training data) and Step C (Stage 4 training): deferred.
 - Generate contrastive pairs: (a) evidence that repeats the claim verbatim and then debunks it, labelled REFUTES; (b) numeric perturbations (changed numbers, dates, units) with the correct label; (c) indirect-denial templates ("no such announcement", "the claim is baseless") labelled REFUTES.
 - Add an evaluation slice for each bias type in `eval/` (overlap-bias slice, numeric slice, denial slice).
 - Teach fact-check-style NEI without the low-overlap shortcut (same-topic, high-overlap unrelated passages). Stage 3b calls only ~10% of fact-check claim + unrelated-passage pairs NEI, and gives verdicts on 75% of the same-topic irrelevant KB passages that pass the relevance floor (see `RESULTS.md`).
-- ✅ The share of SUPPORTS predictions on X-Fact moves toward the gold rate (about 41.5%) without FEVER dev dropping more than 1 point.
+- ✅ Pre-registered, paired by seed against Stage 3b (X-Fact is reported but not judged, since its evidence failed the shuffle check in Task 1.3). Challenge sets are judged on English + Hindi combined, with Wilson 95% intervals; each language is reported separately but not judged.
+  1. The same-topic NEI and numbers/dates challenge sets improve over Stage 3b and over the matched control. The indirect-denial and repeat-then-debunk sets are no-regression guards: ≥ Stage 3b − 0.02 macro-F1 on all pairs and on the affirmative-correction pairs (Stage 3b already scores ~0.98 there).
+  2. The same-topic confident-verdict rate (gold NEI predicted SUPPORTS/REFUTES with p ≥ 0.6) is ≤ 0.40 on the same-topic set's NEI half, AND SUPPORTS/REFUTES recall on its own-evidence half is ≥ 0.90; ≤ 0.50 (soft) on the 52 kept-irrelevant KB pairs.
+  3. No blanket abstention: SUPPORTS/REFUTES recall on test_time stays within 0.05 of Stage 3b.
+  4. test_time and NewsMeter macro-F1 within 1.5 points of Stage 3b.
+  5. FEVER dev and Hindi test macro-F1 and NEI recall within 2 points of Stage 3b.
+- Follow-up (not in Task 1.4): hard indirect denials that the NLI screen misses (the 606 / 633 "no contradiction" windows in the denial / repeat-then-debunk screens, e.g. the "1 December" forward) need a hand-labelled set.
 
 **1.5 Retrieval relevance floor**
 - [x] Add the optional cross-encoder score floor, explicit abstention reason, and offline tests that check the verifier is skipped.
 - [x] Add FEVER-style and KB tuning workflows and an eight-claim before/after comparison.
 - [x] Label the full-KB export, record the tuned results, and verify that no correct demo verdict regresses before enabling a floor by default. Enabled at `min_rerank_score: -0.37`; see `RESULTS.md`. Per-language thresholds are left to 1.6.
 
-**1.6 Calibration and threshold tuning**
+**1.6 Calibration and threshold tuning** (deferred at the model freeze)
 - Fit temperature scaling on the dev set; tune the 0.6 thresholds and the 0.7 rank decay with a small grid search on a held-out set.
 - ✅ Report the expected calibration error before and after; tuned values go in config, not code.
 
-### Phase 2: Medium term (more capability)
+### Phase 2: Medium term (more capability) (deferred at the model freeze)
+
+Phase 3 goes ahead without Phase 2. Where Phase 3 mentions a Phase 2 component (image input, Qdrant/OpenSearch, the ingestion worker), the deployment uses what exists now: text input, FAISS + rank_bm25, and no worker.
 
 **2.1 Production retrieval backend**
 - Put retrieval behind an interface (`Retriever` protocol) and add backends: **Qdrant** (dense) and **OpenSearch** (BM25). Keep FAISS and rank_bm25 as the default local backend.

@@ -1,0 +1,24 @@
+{
+  "labels": [
+    "NOT ENOUGH INFO",
+    "REFUTES",
+    "SUPPORTS"
+  ],
+  "matrix": [
+    [
+      108,
+      20,
+      14
+    ],
+    [
+      16,
+      94,
+      6
+    ],
+    [
+      5,
+      6,
+      130
+    ]
+  ]
+}

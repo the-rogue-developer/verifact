@@ -98,6 +98,313 @@ Paired Hindi − control difference on the Hindi test (macro-F1), by seed:
    - REFUTES recall on the all-false X-Fact Hindi claims stays near zero (at most 5 of 149), so the "SUPPORTS by default" problem remains.
    - Real fact-check data (Task 1.3) is still the next step for X-Fact.
 
+## Real fact-check training data (Task 1.3)
+
+**Dataset built 2026-12-03.** Google Fact Check API reviews from Alt News,
+Factly, Vishvas News and NewsMeter (28,761 reviews), with passages from the
+fact-check articles.
+
+Each pair was screened with an independent NLI model,
+`MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7` at
+`b5113eb38ab63efdd7f280f8c144ea8b13f978ce`:
+- **REFUTES:** the passage contradicts the claim (contradiction ≥ 0.7).
+- **SUPPORTS:** derived corrections from the same article that the same
+  passage entails (entailment ≥ 0.9), plus true-rated reviews.
+
+How the splits were made:
+- **By date:** dev starts 2024-05-10 and test_time starts 2025-02-18.
+- **Held-out publisher:** NewsMeter.
+- **Train balancing:** 60/40 within (publisher, language, overlap decile)
+  cells, so SUPPORTS and REFUTES have the same claim–evidence overlap
+  distribution (mean 0.737 for both).
+- **Negation gap:** 9.96 points.
+
+| Split | Rows | REFUTES / SUPPORTS |
+|---|---:|---:|
+| train | 3,965 | 2,383 / 1,582 |
+| dev | 1,605 | 1,156 / 449 |
+| test_time | 3,175 | 2,315 / 860 |
+| NewsMeter holdout | 2,769 | 2,273 / 496 |
+
+Text-only baselines, trained on this train split, as macro-F1 (accuracy in
+brackets):
+
+| Baseline | test_time (majority 0.729) | NewsMeter (majority 0.821) | X-Fact test | X-Fact Hindi REFUTES recall |
+|---|---:|---:|---:|---:|
+| Claim-only TF-IDF | 0.778 (0.801) | 0.683 (0.762) | 0.441 | 0.745 |
+| Overlap-only LR | 0.551 (0.730) | 0.500 (0.804) | 0.413 | 0.060 |
+
+The claim-only baseline never sees evidence, yet it reaches 0.745 REFUTES
+recall on X-Fact Hindi. It gets there by predicting REFUTES for 80% of
+X-Fact test, where the gold rate is 58.5%. Stage 3 therefore reports the
+"is the X-Fact gain real?" check (see `notebooks/factcheck_training.md`).
+
+**SUPPORTS spot check (2026-12-04).** A human reviewer checked 60 random
+derived SUPPORTS from train (40 English, 20 Hindi; seed 2026) against their
+evidence.
+- **Result:** 53 of 60 grounded, **88.3%** (95% Wilson CI 77.8–94.2%), above
+  the 80% target.
+- **Stricter rules tested, neither adopted:**
+  - Entailment ≥ 0.95 would remove 15 grounded and 0 ungrounded rows.
+  - Requiring every name and number to appear in the evidence would remove 2
+    of the 7 ungrounded rows, but also 7 grounded rows and 275 train rows.
+- **Decision:** the data is kept unchanged.
+
+The 7 ungrounded rows, with the reviewer's notes:
+
+| Correction (derived SUPPORTS claim) | NLI entailment | Reviewer note |
+|---|---:|---|
+| When searched on YouTube with the keywords ‘Motorcycle falls in pothole’, many search results were obtained. | 0.997 | nothing mentioned about many results |
+| ऊँट के ऊपर हिंदी में कुछ लिखा देखा जा सकता है। | 0.996 | doesn’t mention that something is written in the haircut |
+| तस्वीर में मौजूद महिला इन्फ़ोसिस फाउंडेशन की चेयरपर्सन सुधा मूर्ति हैं, न कि पारले जी गर्ल। | 0.979 | doesn’t mention about the picture, just mentions about sudha murthi |
+| In the website, it is mentioned as a tour bus operated by City Sightseeing service operator in Bath city, England. | 0.971 | im not sure |
+| तस्वीर में दिख रहे व्यक्ति पुरी के शंकराचार्य हैं। | 0.982 | partially correct |
+| इस पोस्ट में इस्तेमाल की गई अखबार की कटिंग का शीर्षक और राहुल गांधी के नाम पर वायरल कटिंग का शीर्षक एक ही जैसा था। | 0.971 | (no note) |
+| The images shared in the post are related to the 2018 fire accident in the Andhra Pradesh Superfast Express train. | 0.959 | (no note) |
+
+Most failures are corrections that describe the fact-checker's own search,
+or the picture, rather than the facts the passage states. All 7 received
+high NLI entailment (0.96–1.00), which is why an entailment threshold
+cannot remove them.
+
+### Stage 3: continuing from the Task 1.2 Hindi models (2026-12-04)
+
+**Setup.** Kaggle T4, code at `820954b`, seeds 42, 13 and 2026. Each seed
+started from its own best Task 1.2 Hindi checkpoint and was trained in two
+arms:
+- **Stage 3:** the fact-check train split (3,965 rows, 2 labels).
+- **FEVER control:** FEVER rows with the same count, label mix and steps.
+
+Values are mean ± SD over seeds; differences are paired by seed. Raw report
+and metrics: `results/factcheck_stage3/`.
+
+**In-domain: a clear success.** The model uses the evidence here, not
+verdict words or word overlap.
+
+| Set | Claim-only | Task 1.2 Hindi | FEVER control | Stage 3 | Shuffled evidence | Verdict words masked |
+|---|---:|---:|---:|---:|---:|---:|
+| test_time macro-F1 | 0.778 | 0.636 | 0.683 | **0.947 ± 0.004** | 0.787 (−0.160) | 0.936 (−0.011) |
+| NewsMeter holdout macro-F1 | 0.683 | 0.585 | 0.639 | **0.926 ± 0.006** | 0.781 (−0.145) | 0.893 (−0.033) |
+
+**X-Fact: the gains fail the shuffle check.**
+
+| Metric | Claim-only | Task 1.2 Hindi | FEVER control | Stage 3 |
+|---|---:|---:|---:|---:|
+| X-Fact test macro-F1 | 0.441 | 0.358 | 0.355 | 0.391 ± 0.031 |
+| X-Fact OOD macro-F1 | 0.505 | 0.245 | 0.244 | 0.276 ± 0.028 |
+| X-Fact Hindi REFUTES recall | 0.745 | 0.027 | 0.034 | 0.148 ± 0.040 |
+| X-Fact test, predicted REFUTES rate (gold 0.585) | 0.799 | 0.079 | 0.073 | 0.095 |
+
+Stage 3 beats the control on all three sets. REFUTES recall rises and
+SUPPORTS recall does not fall. It fails the third check, though: shuffled
+evidence should score clearly worse, and it scores *better*.
+
+| Shuffled − real evidence | Task 1.2 Hindi | FEVER control | Stage 3 |
+|---|---:|---:|---:|
+| X-Fact test macro-F1 | +0.164 | +0.178 | +0.148 |
+| X-Fact OOD macro-F1 | +0.277 | +0.276 | +0.246 |
+| X-Fact Hindi REFUTES recall | +0.660 | +0.729 | +0.747 |
+
+**Verdict:** under the pre-registered rule, the X-Fact gains are not shown
+to be real.
+
+Shuffled evidence improves *every* model, including the two that never saw
+fact-check data. So this is a property of X-Fact's evidence, not of Stage 3:
+- 92% of X-Fact test pairs share most of their content words with their
+  snippet.
+- With real snippets, all models lean towards SUPPORTS.
+- An unrelated snippet pushes them towards REFUTES, the majority label.
+
+Our interpretation: for these models, X-Fact's snippet evidence carries no
+usable signal for the verdict. The claim-only baseline therefore dominates,
+and X-Fact cannot measure evidence-based verification. As before, X-Fact
+Hindi (all REFUTES) is not reported as an accuracy result.
+
+**Regression: the models forgot NOT ENOUGH INFO.**
+
+| Macro-F1 | Task 1.2 Hindi | FEVER control | Stage 3 | Δ Stage 3 vs Task 1.2 |
+|---|---:|---:|---:|---:|
+| FEVER dev | 0.898 | 0.747 | 0.723 ± 0.012 | −0.175 |
+| Hindi test (n = 399) | 0.826 | 0.658 | 0.596 ± 0.030 | −0.231 |
+
+The cause is NEI forgetting. Both arms train on 2 labels only, so the models
+stop predicting NOT ENOUGH INFO. These figures come from the logged
+confusion matrices (`results/factcheck_stage3/nei_recall.json`).
+
+| NEI recall (precision) | Task 1.2 Hindi | FEVER control | Stage 3 |
+|---|---:|---:|---:|
+| FEVER dev (3,848 NEI) | 0.857 (0.912) | 0.421 (0.999) | 0.389 (0.995) |
+| Hindi test (142 NEI) | 0.761 (0.853) | 0.272 (1.000) | 0.171 (1.000) |
+
+The pattern is the same in every seed:
+- SUPPORTS and REFUTES recall rise while their precision falls, because
+  NEI claims are now labelled SUPPORTS or REFUTES, mostly REFUTES.
+- The few NEI predictions that remain are almost always right.
+
+Most of the loss also happens in the FEVER control, so the cause is the
+2-label training, not the fact-check data. Stage 3 forgets somewhat more
+than the control: −0.024 macro-F1 on FEVER dev and −0.063 on the Hindi test.
+
+**Fixes after this run:**
+- NEI precision and recall are now part of the Stage 3 evaluation.
+- Dev macro-F1 is now scored over the labels present in dev. It had
+  averaged in an always-zero NEI F1, which is why `training_metrics.json`
+  shows ~0.63 dev macro-F1 for a model at ~0.95. No model choice depended
+  on it: the checkpointed matrix keeps the final model, and dev is only
+  reported.
+
+### Stage 3b: rehearsal mix (run 2026-12-04)
+
+Stage 3b repeats Stage 3 with a mix that keeps all three labels: same seeds,
+start checkpoints and evaluation. The mix is fixed for all seeds; there are
+9,530 rows per arm.
+
+| Part | Stage 3b arm | Matched control |
+|---|---:|---:|
+| Fact-check train (2,383 R / 1,582 S) | 3,965 | replaced by FEVER rows with the same labels |
+| FEVER train, label-balanced | 3,336 | same rows |
+| Extra FEVER NEI rows | 800 | same rows |
+| Hindi stage-2 rows (Hindi claims only) | 1,429 | same rows |
+| **Labels (both arms)** | 3,160 S / 3,980 R / 2,390 NEI (25.1%) | identical |
+
+The combined dev set (fact-check dev 1,605 + Hindi dev 199 + 1,000 held-out
+FEVER train rows) is only monitored; FEVER dev stays an untouched test.
+
+**Decision: no NEI fact-check pairs in training or dev.** The plan had
+800 NEI fact-check pairs (a train claim with a passage from a different,
+unrelated train article; half random, half BM25 ranks 5–20; independent NLI
+neutral ≥ 0.9). The leak audit was clean, but the pairs carried a lexical
+shortcut:
+
+| Fact-check share | n | Mean overlap | 20th / 50th / 80th percentile |
+|---|---:|---:|---|
+| SUPPORTS | 1,582 | 0.737 | 0.57 / 0.73 / 0.91 |
+| REFUTES | 2,383 | 0.737 | 0.57 / 0.73 / 0.90 |
+| NEI pairs, random half | 400 | 0.016 | 0.00 / 0.00 / 0.00 |
+| NEI pairs, BM25 half | 400 | 0.218 | 0.13 / 0.20 / 0.31 |
+
+- **The shortcut:** a 3-way overlap-only baseline (logistic regression on
+  overlap features) trained with these pairs found 95% of the NEI pairs in
+  fact-check dev and 91% in test_time. The model would have learnt
+  "low overlap → NEI", and low-overlap REFUTES would have drifted towards NEI.
+- **What replaced them:** the pairs were dropped from training and dev, and
+  800 extra FEVER NEI rows (mean overlap 0.548 for all FEVER NEI in the mix)
+  took their place. NEI stays at 25%, and the control differs only in the
+  fact-check share.
+- **What remains:** 500 NEI pairs built the same way from test_time articles
+  are still reported, as `test_time_3way`. Their NEI recall is not a
+  meaningful test, since an overlap-only baseline reaches 0.91–0.95 on such
+  pairs. NEI precision and the SUPPORTS/REFUTES recalls on that set are still
+  informative.
+
+The independent NLI model judged only ~34% of random unrelated passages as
+neutral ≥ 0.9 (24% of BM25 neighbours). It often called unrelated pairs
+contradictions. A likely cause is the verdict words in fact-check text, but
+this has not been tested.
+
+**Success criteria** (mean over seeds, fixed before the run):
+1. FEVER dev and Hindi test macro-F1 ≥ Task 1.2 − 0.02 (paired by seed).
+2. FEVER dev NEI recall ≥ 0.80.
+3. Hindi test NEI recall ≥ 0.70: soft, with a 95% Wilson interval (n = 142).
+4. test_time and NewsMeter macro-F1 ≥ 0.90.
+5. Stage 3b beats its control on test_time and NewsMeter.
+
+X-Fact is reported but not judged.
+
+**Run.** Kaggle T4, notebook `notebooks/kaggle_factcheck_stage3b.ipynb` with
+code at `3a2b1eb`, seeds 42, 13 and 2026. Private inputs:
+`verifact-factcheck-stage3-inputs` v1, `verifact-factcheck-stage3b-inputs`
+v1 (the mix files; their SHA-256s match `report.json`, which the notebook
+re-checked before training) and `verifact-rolling-state` v61 (the Task 1.2
+start checkpoints). Results and checkpoints: `verifact-factcheck-stage3b-state`
+v21. Wall time 3 h 16 min (09:41–12:57 UTC): 6 training arms of 11–12 min
+each and 9 evaluations of 12.5–12.9 min each. Raw report and metrics:
+`results/factcheck_stage3b/`.
+
+**Result: Stage 3b meets all five criteria** (mean ± SD over 3 seeds).
+
+| Criterion | Task 1.2 Hindi | Stage 3b | Matched control | Result |
+|---|---:|---:|---:|---|
+| FEVER dev macro-F1 ≥ start − 0.02 (paired Δ +0.000 ± 0.002) | 0.898 ± 0.001 | 0.898 ± 0.001 | 0.894 ± 0.003 | PASS |
+| Hindi test macro-F1 ≥ start − 0.02 (paired Δ −0.005 ± 0.007) | 0.826 ± 0.004 | 0.822 ± 0.010 | 0.838 ± 0.009 | PASS |
+| FEVER dev NEI recall ≥ 0.80 | 0.857 ± 0.006 | 0.876 ± 0.005 | 0.818 ± 0.007 | PASS |
+| Hindi test NEI recall ≥ 0.70 (soft; 95% Wilson CI 0.714–0.848) | 0.761 ± 0.000 | 0.791 ± 0.028 | 0.768 ± 0.007 | PASS |
+| test_time macro-F1 ≥ 0.90, above control (paired Δ +0.318 ± 0.043) | 0.636 ± 0.012 | 0.943 ± 0.004 | 0.624 ± 0.047 | PASS |
+| NewsMeter macro-F1 ≥ 0.90, above control (paired Δ +0.338 ± 0.026) | 0.585 ± 0.046 | 0.914 ± 0.002 | 0.576 ± 0.028 | PASS |
+
+**NEI is back.** Stage 3 and Stage 3 control precision come from the logged
+confusion matrices. Their near-1.0 precision only means they hardly ever
+predicted NEI.
+
+| NEI recall / precision | Task 1.2 Hindi | Stage 3 | Stage 3 control | Stage 3b | Stage 3b control |
+|---|---:|---:|---:|---:|---:|
+| FEVER dev recall | 0.857 ± 0.006 | 0.389 ± 0.024 | 0.421 ± 0.015 | **0.876 ± 0.005** | 0.818 ± 0.007 |
+| FEVER dev precision | 0.912 ± 0.007 | 0.995 ± 0.003 | 0.999 ± 0.001 | 0.894 ± 0.004 | 0.939 ± 0.002 |
+| Hindi test recall | 0.761 ± 0.000 | 0.171 ± 0.049 | 0.272 ± 0.053 | **0.791 ± 0.028** | 0.768 ± 0.007 |
+| Hindi test precision | 0.853 ± 0.014 | 1.000 ± 0.000 | 1.000 ± 0.000 | 0.803 ± 0.016 | 0.865 ± 0.011 |
+
+Stage 3b slightly exceeds the start model's NEI recall (+0.02 FEVER,
++0.03 Hindi) and pays 2–5 points of NEI precision for it.
+
+**In-domain: the Stage 3 gain is kept.** The rehearsal mix costs −0.005 ± 0.006
+(test_time) and −0.013 ± 0.006 (NewsMeter) against Stage 3, paired by seed.
+
+| Macro-F1 | Claim-only | Stage 3 | Stage 3b | Stage 3b control | Stage 3b, shuffled evidence | Stage 3b, verdict words masked |
+|---|---:|---:|---:|---:|---:|---:|
+| test_time | 0.778 | 0.947 ± 0.004 | **0.943 ± 0.004** | 0.624 ± 0.047 | 0.780 (−0.162 ± 0.002) | 0.933 (−0.010 ± 0.001) |
+| NewsMeter holdout | 0.683 | 0.926 ± 0.006 | **0.914 ± 0.002** | 0.576 ± 0.028 | 0.738 (−0.176 ± 0.020) | 0.887 (−0.026 ± 0.003) |
+
+Shuffling the evidence costs 0.16–0.18, so the model uses it. Masking verdict
+words costs at most 0.03, so it does not just read "false" off the passage.
+With shuffled evidence, though, it still scores close to the claim-only
+baseline (0.780 vs 0.778 on test_time; 0.738 vs 0.683 on NewsMeter): part of
+the in-domain score comes from the claim text alone.
+
+**Training mix: no NEI fact-check pairs.** The SHA-256s of both arm files
+match the report the notebook re-checked. All 2,390 NEI rows per arm are FEVER
+rows (1,112 from the balanced share + 800 extra) or Hindi `fever-mt` rows (478).
+**0 rows** come from the NEI pair source. The fact-check share is
+1,582 SUPPORTS / 2,383 REFUTES only.
+
+**X-Fact (reported, not judged): unchanged from Stage 3, and the shuffle check
+still fails.**
+
+| Metric | Claim-only | Task 1.2 Hindi | Stage 3 | Stage 3b | Stage 3b control |
+|---|---:|---:|---:|---:|---:|
+| X-Fact test macro-F1 | 0.441 | 0.358 | 0.391 ± 0.031 | 0.398 ± 0.037 | 0.354 ± 0.023 |
+| … with shuffled evidence | same | 0.521 | 0.538 | 0.542 ± 0.006 | 0.521 |
+| X-Fact test, predicted REFUTES rate (gold 0.585) | 0.799 | 0.079 | 0.095 | 0.112 ± 0.046 | 0.075 |
+| X-Fact OOD macro-F1 | 0.505 | 0.245 | 0.276 ± 0.028 | 0.279 ± 0.036 | 0.240 ± 0.021 |
+| … with shuffled evidence | same | 0.522 | 0.522 | 0.523 ± 0.005 | 0.505 |
+| X-Fact Hindi REFUTES recall (= predicted REFUTES rate) | 0.745 | 0.027 | 0.148 ± 0.040 | 0.143 ± 0.056 | 0.025 ± 0.021 |
+| … with shuffled evidence | same | 0.687 | 0.895 | 0.908 ± 0.034 | 0.649 |
+
+Shuffled evidence again beats real evidence for every model, by 0.14–0.24 macro-F1
+for Stage 3b, so the X-Fact gains are not shown to be real (see Stage 3 for why).
+X-Fact Hindi is all REFUTES and is not an accuracy result.
+
+**Limitation: Stage 3b rarely abstains on fact-check-style text.** On
+`test_time_3way` (test_time plus 500 claim + unrelated-passage pairs), it calls
+only **0.103 ± 0.015** of the unrelated pairs NEI. The start model calls
+0.983 ± 0.010 of them NEI and the control 0.979 ± 0.008. NEI precision there is
+0.82: when Stage 3b says NEI it is usually right, but it mostly gives SUPPORTS
+or REFUTES, whatever the passage says. A high score on this set would mean little
+(the overlap shortcut reaches it), but a low one does show the problem. The rehearsal
+restored NEI on FEVER-style text, not on fact-check-style text. In the pipeline, the
+relevance floor has to catch these cases (see the re-check under Task 1.5), and
+Task 1.4 is to teach this kind of NEI without the overlap shortcut.
+
+### Production verifier
+
+`configs/pipeline.yaml` now uses **Stage 3b, seed 2026**
+(`artifacts/nli_factcheck/best`, git-ignored). Its combined-dev macro-F1 was the
+highest of the three seeds (seed 2026: 0.926; 42: 0.924; 13: 0.921). The pick
+uses the dev set, not any test set. MLflow training run
+`df5a9222219c4b4ebd12dcdab45bff8c`. Model fingerprint `d04da90d…0f74`, which
+matches `results/factcheck_stage3b/seed-2026/factcheck/trained.json`. To
+download it, take `stage3b/seed-2026/factcheck/best/` from the private
+`verifact-factcheck-stage3b-state` dataset (v21).
+
 ## Retrieval relevance floor (Task 1.5)
 
 Offline tests cover abstention with no NLI call, the score boundary, and the
@@ -160,6 +467,56 @@ Caveats:
 3. The KB labels were pre-suggested by Claude Code and reviewed by the
    maintainer, who changed 4 of 290 suggestions (98.6% agreement). The
    suggestions are kept in the CSV next to the final `relevant` column.
+
+**Re-check with the Stage 3b verifier (2026-12-04).** Same floor (−0.37), same
+pinned re-ranker and same 1,781-passage KB. The index was rebuilt from the
+unchanged corpus. Outputs are in `results/relevance_stage3b/`.
+
+*Eight demo claims* (`demo_stage3b.json`): correct verdicts lost 0, and
+the floor changes nothing. One verdict improves over the stage-2 verifier: "Water boils at
+50 degrees Celsius at sea level" is now FALSE (was UNVERIFIED), refuted by the
+"Boiling point of water" passage (re-rank score 4.38).
+
+*Eight fact-check-style claims with no evidence in the KB*
+(`configs/relevance_factcheck_claims.yaml`, `factcheck_style_*.json`): viral
+posts about specific events (a Bihar bridge collapse, a leopard in a Mumbai
+metro station, a Delhi Metro fire, a petrol pump strike in Jharkhand…) in
+English, Hindi and Hinglish. The KB has pages on the places and people they
+name, but nothing about the events, so the right answer is UNVERIFIED.
+
+| Verifier | Floor off | Floor on (−0.37) |
+|---|---|---|
+| Stage 2 (`nli_hindi`) | 8 UNVERIFIED | 8 UNVERIFIED |
+| Stage 3b | **7 FALSE**, 1 UNVERIFIED | 8 UNVERIFIED ("no relevant evidence found") |
+
+Without the floor, Stage 3b refutes "a leopard in a Mumbai metro station" with
+a passage about the 2008 Mumbai attacks, and the Bihar bridge claim with the
+Bihar article. That matches its 10% NEI rate on `test_time_3way`. The floor
+removes all of these: the best passage scored −3.6 to −8.9, far below −0.37,
+while the relevant demo passages score +3.3 to +10.9.
+
+*Where the floor cannot help* (`kb_pairs_verifier_check.json`, the 290 labelled
+KB pairs). The floor keeps 52 irrelevant passages, mostly about the same entity as the
+claim. On those, Stage 3b gives a SUPPORTS/REFUTES verdict at the 0.6 claim
+threshold for 39 (75%), against 21 (40%) for the stage-2 verifier. On the
+80 irrelevant passages the floor drops, Stage 3b would have given a verdict on 44,
+against 2 for stage 2. So with the new verifier the floor carries more of the load.
+
+**The floor is not re-tuned.** It is a re-ranker score, tuned on relevance
+labels, so the verifier change does not move it. Raising it barely helps
+(`kb_floor_sweep.json`):
+
+| Floor | Relevant kept (en / hi / hi-Latn) | Irrelevant kept | Precision |
+|---|---|---:|---:|
+| −0.37 (current) | 63 / 46 / 40 | 52 | 0.741 |
+| 1.0 | 62 / 45 / 29 | 42 | 0.764 |
+| 2.0 | 56 / 40 / 26 | 32 | 0.792 |
+| 3.0 | 54 / 38 / 19 | 24 | 0.822 |
+
+Removing 20 same-topic irrelevant passages would cost 36 relevant ones (14 of
+them Hinglish). These passages are a verifier problem, not a retrieval one.
+They go to Task 1.4 (same-topic NEI) and Task 1.6 (per-language thresholds,
+calibration).
 
 ## Analysis
 

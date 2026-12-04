@@ -78,3 +78,15 @@ def test_kaggle_archive_round_trip_without_network(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="separate directories"):
         kaggle_storage.restore_storage(wrong, backup, profile="smoke")
     assert not wrong.exists()
+
+
+def test_dev_metric_uses_only_labels_present_in_dev():
+    # A 3-label model scored on a 2-label dev set must not average in an
+    # always-zero NOT ENOUGH INFO F1 (that made Stage 3 report ~0.63 for ~0.95).
+    from verifact.labels import NEI, NLI_LABELS, REFUTES, SUPPORTS
+    from verifact.models.train_classifier import present_labels
+
+    two_label = [{"label": SUPPORTS}, {"label": REFUTES}]
+    assert present_labels(NLI_LABELS, two_label) == [SUPPORTS, REFUTES]
+    assert present_labels(NLI_LABELS, two_label + [{"label": NEI}]) == NLI_LABELS
+    assert present_labels(NLI_LABELS, []) == NLI_LABELS

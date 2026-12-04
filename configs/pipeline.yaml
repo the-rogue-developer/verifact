@@ -20,7 +20,10 @@ retrieval:
   dense_weight: 1.0
 
 verifier:
-  model_dir: artifacts/nli_hindi/best    # or artifacts/nli_fever/best
+  # Stage 3b (Task 1.3), seed 2026: the seed with the best combined-dev macro-F1 (0.926).
+  # Download it from the private verifact-factcheck-stage3b-state dataset
+  # (stage3b/seed-2026/factcheck/best); see RESULTS.md. Earlier verifier: artifacts/nli_hindi/best.
+  model_dir: artifacts/nli_factcheck/best
 
 claim_detector:
   model_dir: null                        # artifacts/claim_detector/best once trained

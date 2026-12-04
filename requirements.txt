@@ -18,6 +18,9 @@ numpy
 pandas
 openpyxl                # reading .xlsx dataset files
 
+# Fact-check collection
+-r requirements-factcheck.txt
+
 # Utilities
 pyyaml
 tqdm

@@ -1,0 +1,15 @@
+# Fact-check-style claims (viral posts about specific events) that the 1,781-passage
+# KB has no evidence for. The right answer is UNVERIFIED: the KB has pages on the
+# places and people named, but nothing about these events. Stage 3b calls only ~10% of
+# fact-check claim + unrelated-passage pairs NEI, so the relevance floor has to abstain.
+# Used with: python scripts/compare_relevance.py --set relevance.claims_config=configs/relevance_factcheck_claims.yaml
+#            relevance.demo_output=data/relevance/factcheck_style_comparison.json
+demo_claims:
+  - {id: fc-bihar-bridge, language: en, claim: "Viral video shows a new bridge in Bihar collapsing last week after heavy rain.", expected_verdict: UNVERIFIED}
+  - {id: fc-mumbai-leopard, language: en, claim: "A viral photo shows a leopard walking inside a Mumbai metro station.", expected_verdict: UNVERIFIED}
+  - {id: fc-srk-donation, language: en, claim: "Shah Rukh Khan donated Rs 500 crore to flood victims in Kerala, says a viral post.", expected_verdict: UNVERIFIED}
+  - {id: fc-patna-chhath, language: en, claim: "This photo of a crowded railway platform in Patna was taken during Chhath Puja this year.", expected_verdict: UNVERIFIED}
+  - {id: fc-delhi-metro-fire, language: hi, claim: "वायरल वीडियो में दिल्ली मेट्रो के डिब्बे में आग लगी दिख रही है।", expected_verdict: UNVERIFIED}
+  - {id: fc-free-laptops, language: hi, claim: "सोशल मीडिया पोस्ट का दावा है कि सरकार सभी कॉलेज छात्रों को मुफ्त लैपटॉप दे रही है।", expected_verdict: UNVERIFIED}
+  - {id: fc-petrol-strike, language: hi-Latn, claim: "Viral message: kal se Jharkhand ke sabhi petrol pump teen din band rahenge.", expected_verdict: UNVERIFIED}
+  - {id: fc-kolkata-pandal, language: hi-Latn, claim: "Ye viral photo Kolkata ke ek Durga Puja pandal mein lagi aag ki hai.", expected_verdict: UNVERIFIED}

@@ -1,0 +1,540 @@
+{
+  "threshold": -0.3697015047073364,
+  "results": [
+    {
+      "id": "fc-bihar-bridge",
+      "language": "en",
+      "claim": "Viral video shows a new bridge in Bihar collapsing last week after heavy rain.",
+      "expected_verdict": "UNVERIFIED",
+      "off": {
+        "verdict": "UNVERIFIED",
+        "note": "No supporting or refuting evidence found in the knowledge base.",
+        "claims": [
+          {
+            "claim": "Viral video shows a new bridge in Bihar collapsing last week after heavy rain.",
+            "label": "NOT ENOUGH INFO",
+            "reason": null,
+            "evidence_id": "wiki-en-Bihar#2",
+            "evidence_title": "Bihar",
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-Bihar#2",
+                "rerank_score": -8.913525581359863
+              },
+              {
+                "id": "wiki-en-Atal_Bihari_Vajpayee#6",
+                "rerank_score": -9.256280899047852
+              },
+              {
+                "id": "wiki-en-Mpox#0",
+                "rerank_score": -9.26831340789795
+              }
+            ]
+          }
+        ]
+      },
+      "on": {
+        "verdict": "UNVERIFIED",
+        "note": "no relevant evidence found",
+        "claims": [
+          {
+            "claim": "Viral video shows a new bridge in Bihar collapsing last week after heavy rain.",
+            "label": "NOT ENOUGH INFO",
+            "reason": "no relevant evidence found",
+            "evidence_id": null,
+            "evidence_title": null,
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-Bihar#2",
+                "rerank_score": -8.913525581359863
+              },
+              {
+                "id": "wiki-en-Atal_Bihari_Vajpayee#6",
+                "rerank_score": -9.256280899047852
+              },
+              {
+                "id": "wiki-en-Mpox#0",
+                "rerank_score": -9.26831340789795
+              }
+            ]
+          }
+        ]
+      },
+      "changed": false,
+      "regression": false
+    },
+    {
+      "id": "fc-mumbai-leopard",
+      "language": "en",
+      "claim": "A viral photo shows a leopard walking inside a Mumbai metro station.",
+      "expected_verdict": "UNVERIFIED",
+      "off": {
+        "verdict": "UNVERIFIED",
+        "note": "No supporting or refuting evidence found in the knowledge base.",
+        "claims": [
+          {
+            "claim": "A viral photo shows a leopard walking inside a Mumbai metro station.",
+            "label": "NOT ENOUGH INFO",
+            "reason": null,
+            "evidence_id": "wiki-en-2008_Mumbai_attacks#1",
+            "evidence_title": "2008 Mumbai attacks",
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-2008_Mumbai_attacks#1",
+                "rerank_score": -3.615200996398926
+              },
+              {
+                "id": "wiki-en-2008_Mumbai_attacks#0",
+                "rerank_score": -4.5970234870910645
+              },
+              {
+                "id": "wiki-en-Fake_news_in_India#0",
+                "rerank_score": -8.245491981506348
+              }
+            ]
+          }
+        ]
+      },
+      "on": {
+        "verdict": "UNVERIFIED",
+        "note": "no relevant evidence found",
+        "claims": [
+          {
+            "claim": "A viral photo shows a leopard walking inside a Mumbai metro station.",
+            "label": "NOT ENOUGH INFO",
+            "reason": "no relevant evidence found",
+            "evidence_id": null,
+            "evidence_title": null,
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-2008_Mumbai_attacks#1",
+                "rerank_score": -3.615200996398926
+              },
+              {
+                "id": "wiki-en-2008_Mumbai_attacks#0",
+                "rerank_score": -4.5970234870910645
+              },
+              {
+                "id": "wiki-en-Fake_news_in_India#0",
+                "rerank_score": -8.245491981506348
+              }
+            ]
+          }
+        ]
+      },
+      "changed": false,
+      "regression": false
+    },
+    {
+      "id": "fc-srk-donation",
+      "language": "en",
+      "claim": "Shah Rukh Khan donated Rs 500 crore to flood victims in Kerala, says a viral post.",
+      "expected_verdict": "UNVERIFIED",
+      "off": {
+        "verdict": "UNVERIFIED",
+        "note": "No supporting or refuting evidence found in the knowledge base.",
+        "claims": [
+          {
+            "claim": "Shah Rukh Khan donated Rs 500 crore to flood victims in Kerala, says a viral post.",
+            "label": "NOT ENOUGH INFO",
+            "reason": null,
+            "evidence_id": "wiki-en-Shah_Jahan#1",
+            "evidence_title": "Shah Jahan",
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-Shah_Jahan#1",
+                "rerank_score": -6.152174949645996
+              },
+              {
+                "id": "wiki-en-Shah_Rukh_Khan#5",
+                "rerank_score": -6.161378860473633
+              },
+              {
+                "id": "wiki-en-Shah_Rukh_Khan#4",
+                "rerank_score": -6.435348987579346
+              }
+            ]
+          }
+        ]
+      },
+      "on": {
+        "verdict": "UNVERIFIED",
+        "note": "no relevant evidence found",
+        "claims": [
+          {
+            "claim": "Shah Rukh Khan donated Rs 500 crore to flood victims in Kerala, says a viral post.",
+            "label": "NOT ENOUGH INFO",
+            "reason": "no relevant evidence found",
+            "evidence_id": null,
+            "evidence_title": null,
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-Shah_Jahan#1",
+                "rerank_score": -6.152174949645996
+              },
+              {
+                "id": "wiki-en-Shah_Rukh_Khan#5",
+                "rerank_score": -6.161378860473633
+              },
+              {
+                "id": "wiki-en-Shah_Rukh_Khan#4",
+                "rerank_score": -6.435348987579346
+              }
+            ]
+          }
+        ]
+      },
+      "changed": false,
+      "regression": false
+    },
+    {
+      "id": "fc-patna-chhath",
+      "language": "en",
+      "claim": "This photo of a crowded railway platform in Patna was taken during Chhath Puja this year.",
+      "expected_verdict": "UNVERIFIED",
+      "off": {
+        "verdict": "UNVERIFIED",
+        "note": "No supporting or refuting evidence found in the knowledge base.",
+        "claims": [
+          {
+            "claim": "This photo of a crowded railway platform in Patna was taken during Chhath Puja this year.",
+            "label": "NOT ENOUGH INFO",
+            "reason": null,
+            "evidence_id": "wiki-en-Kumbh_Mela#5",
+            "evidence_title": "Kumbh Mela",
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-Kumbh_Mela#5",
+                "rerank_score": -8.414349555969238
+              },
+              {
+                "id": "wiki-en-Patna#2",
+                "rerank_score": -8.459216117858887
+              },
+              {
+                "id": "wiki-en-Diwali#4",
+                "rerank_score": -8.908259391784668
+              }
+            ]
+          }
+        ]
+      },
+      "on": {
+        "verdict": "UNVERIFIED",
+        "note": "no relevant evidence found",
+        "claims": [
+          {
+            "claim": "This photo of a crowded railway platform in Patna was taken during Chhath Puja this year.",
+            "label": "NOT ENOUGH INFO",
+            "reason": "no relevant evidence found",
+            "evidence_id": null,
+            "evidence_title": null,
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-Kumbh_Mela#5",
+                "rerank_score": -8.414349555969238
+              },
+              {
+                "id": "wiki-en-Patna#2",
+                "rerank_score": -8.459216117858887
+              },
+              {
+                "id": "wiki-en-Diwali#4",
+                "rerank_score": -8.908259391784668
+              }
+            ]
+          }
+        ]
+      },
+      "changed": false,
+      "regression": false
+    },
+    {
+      "id": "fc-delhi-metro-fire",
+      "language": "hi",
+      "claim": "वायरल वीडियो में दिल्ली मेट्रो के डिब्बे में आग लगी दिख रही है।",
+      "expected_verdict": "UNVERIFIED",
+      "off": {
+        "verdict": "UNVERIFIED",
+        "note": "No supporting or refuting evidence found in the knowledge base.",
+        "claims": [
+          {
+            "claim": "वायरल वीडियो में दिल्ली मेट्रो के डिब्बे में आग लगी दिख रही है।",
+            "label": "NOT ENOUGH INFO",
+            "reason": null,
+            "evidence_id": "wiki-en-2008_Mumbai_attacks#1",
+            "evidence_title": "2008 Mumbai attacks",
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-2008_Mumbai_attacks#1",
+                "rerank_score": -4.496614933013916
+              },
+              {
+                "id": "wiki-en-India_Gate#2",
+                "rerank_score": -5.757693767547607
+              },
+              {
+                "id": "wiki-en-2019_Pulwama_attack#0",
+                "rerank_score": -6.841854572296143
+              }
+            ]
+          }
+        ]
+      },
+      "on": {
+        "verdict": "UNVERIFIED",
+        "note": "no relevant evidence found",
+        "claims": [
+          {
+            "claim": "वायरल वीडियो में दिल्ली मेट्रो के डिब्बे में आग लगी दिख रही है।",
+            "label": "NOT ENOUGH INFO",
+            "reason": "no relevant evidence found",
+            "evidence_id": null,
+            "evidence_title": null,
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-2008_Mumbai_attacks#1",
+                "rerank_score": -4.496614933013916
+              },
+              {
+                "id": "wiki-en-India_Gate#2",
+                "rerank_score": -5.757693767547607
+              },
+              {
+                "id": "wiki-en-2019_Pulwama_attack#0",
+                "rerank_score": -6.841854572296143
+              }
+            ]
+          }
+        ]
+      },
+      "changed": false,
+      "regression": false
+    },
+    {
+      "id": "fc-free-laptops",
+      "language": "hi",
+      "claim": "सोशल मीडिया पोस्ट का दावा है कि सरकार सभी कॉलेज छात्रों को मुफ्त लैपटॉप दे रही है।",
+      "expected_verdict": "UNVERIFIED",
+      "off": {
+        "verdict": "UNVERIFIED",
+        "note": "No supporting or refuting evidence found in the knowledge base.",
+        "claims": [
+          {
+            "claim": "सोशल मीडिया पोस्ट का दावा है कि सरकार सभी कॉलेज छात्रों को मुफ्त लैपटॉप दे रही है।",
+            "label": "NOT ENOUGH INFO",
+            "reason": null,
+            "evidence_id": "wiki-en-National_Education_Policy_2020#1",
+            "evidence_title": "National Education Policy 2020",
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-National_Education_Policy_2020#1",
+                "rerank_score": -5.810807228088379
+              },
+              {
+                "id": "wiki-en-Fundamental_rights_in_India#5",
+                "rerank_score": -6.161999225616455
+              },
+              {
+                "id": "wiki-en-Digital_India#0",
+                "rerank_score": -6.330904960632324
+              }
+            ]
+          }
+        ]
+      },
+      "on": {
+        "verdict": "UNVERIFIED",
+        "note": "no relevant evidence found",
+        "claims": [
+          {
+            "claim": "सोशल मीडिया पोस्ट का दावा है कि सरकार सभी कॉलेज छात्रों को मुफ्त लैपटॉप दे रही है।",
+            "label": "NOT ENOUGH INFO",
+            "reason": "no relevant evidence found",
+            "evidence_id": null,
+            "evidence_title": null,
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-National_Education_Policy_2020#1",
+                "rerank_score": -5.810807228088379
+              },
+              {
+                "id": "wiki-en-Fundamental_rights_in_India#5",
+                "rerank_score": -6.161999225616455
+              },
+              {
+                "id": "wiki-en-Digital_India#0",
+                "rerank_score": -6.330904960632324
+              }
+            ]
+          }
+        ]
+      },
+      "changed": false,
+      "regression": false
+    },
+    {
+      "id": "fc-petrol-strike",
+      "language": "hi-Latn",
+      "claim": "Viral message: kal se Jharkhand ke sabhi petrol pump teen din band rahenge.",
+      "expected_verdict": "UNVERIFIED",
+      "off": {
+        "verdict": "UNVERIFIED",
+        "note": "No supporting or refuting evidence found in the knowledge base.",
+        "claims": [
+          {
+            "claim": "Viral message: kal se Jharkhand ke sabhi petrol pump teen din band rahenge.",
+            "label": "NOT ENOUGH INFO",
+            "reason": null,
+            "evidence_id": "wiki-en-Hemant_Soren#2",
+            "evidence_title": "Hemant Soren",
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-Hemant_Soren#2",
+                "rerank_score": -5.306484699249268
+              },
+              {
+                "id": "wiki-en-Swachh_Bharat_Mission#4",
+                "rerank_score": -7.095664024353027
+              },
+              {
+                "id": "wiki-en-Hemant_Soren#1",
+                "rerank_score": -7.1749162673950195
+              }
+            ]
+          }
+        ]
+      },
+      "on": {
+        "verdict": "UNVERIFIED",
+        "note": "no relevant evidence found",
+        "claims": [
+          {
+            "claim": "Viral message: kal se Jharkhand ke sabhi petrol pump teen din band rahenge.",
+            "label": "NOT ENOUGH INFO",
+            "reason": "no relevant evidence found",
+            "evidence_id": null,
+            "evidence_title": null,
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-Hemant_Soren#2",
+                "rerank_score": -5.306484699249268
+              },
+              {
+                "id": "wiki-en-Swachh_Bharat_Mission#4",
+                "rerank_score": -7.095664024353027
+              },
+              {
+                "id": "wiki-en-Hemant_Soren#1",
+                "rerank_score": -7.1749162673950195
+              }
+            ]
+          }
+        ]
+      },
+      "changed": false,
+      "regression": false
+    },
+    {
+      "id": "fc-kolkata-pandal",
+      "language": "hi-Latn",
+      "claim": "Ye viral photo Kolkata ke ek Durga Puja pandal mein lagi aag ki hai.",
+      "expected_verdict": "UNVERIFIED",
+      "off": {
+        "verdict": "UNVERIFIED",
+        "note": "No supporting or refuting evidence found in the knowledge base.",
+        "claims": [
+          {
+            "claim": "Ye viral photo Kolkata ke ek Durga Puja pandal mein lagi aag ki hai.",
+            "label": "NOT ENOUGH INFO",
+            "reason": null,
+            "evidence_id": "wiki-en-Jana_Gana_Mana#1",
+            "evidence_title": "Jana Gana Mana",
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-Jana_Gana_Mana#1",
+                "rerank_score": -4.185136318206787
+              },
+              {
+                "id": "wiki-en-Amitabh_Bachchan#3",
+                "rerank_score": -4.6805033683776855
+              },
+              {
+                "id": "wiki-en-Gangtok#1",
+                "rerank_score": -4.965506553649902
+              }
+            ]
+          }
+        ]
+      },
+      "on": {
+        "verdict": "UNVERIFIED",
+        "note": "no relevant evidence found",
+        "claims": [
+          {
+            "claim": "Ye viral photo Kolkata ke ek Durga Puja pandal mein lagi aag ki hai.",
+            "label": "NOT ENOUGH INFO",
+            "reason": "no relevant evidence found",
+            "evidence_id": null,
+            "evidence_title": null,
+            "retrieved_scores": [
+              {
+                "id": "wiki-en-Jana_Gana_Mana#1",
+                "rerank_score": -4.185136318206787
+              },
+              {
+                "id": "wiki-en-Amitabh_Bachchan#3",
+                "rerank_score": -4.6805033683776855
+              },
+              {
+                "id": "wiki-en-Gangtok#1",
+                "rerank_score": -4.965506553649902
+              }
+            ]
+          }
+        ]
+      },
+      "changed": false,
+      "regression": false
+    }
+  ],
+  "regressions": [],
+  "pipeline_config": {
+    "retrieval": {
+      "corpus": "data/corpus/passages.jsonl",
+      "index_dir": "artifacts/index",
+      "use_bm25": true,
+      "use_dense": true,
+      "dense_model": "intfloat/multilingual-e5-base",
+      "query_prefix": "query: ",
+      "passage_prefix": "passage: ",
+      "use_reranker": true,
+      "min_rerank_score": -0.3697015047073364,
+      "reranker_model": "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1",
+      "reranker_revision": "1427fd652930e4ba29e8149678df786c240d8825",
+      "candidates": 50,
+      "bm25_weight": 1.0,
+      "dense_weight": 1.0
+    },
+    "verifier": {
+      "model_dir": "artifacts/nli_hindi/best"
+    },
+    "claim_detector": {
+      "model_dir": null,
+      "positive_label": "CHECKWORTHY",
+      "threshold": 0.5
+    },
+    "style": {
+      "model_dir": null
+    },
+    "claims": {
+      "max_claims": 5
+    },
+    "pipeline": {
+      "top_k_evidence": 3,
+      "claim_threshold": 0.6,
+      "rank_decay": 0.7,
+      "style_threshold": 0.7
+    }
+  }
+}

@@ -162,6 +162,8 @@ The full matrix runs Stage 1, Hindi, and a matched English control for seeds
 checkpoints, and updates a partial results table after each seed.
 See [the Kaggle and Colab cells](notebooks/full_training.md).
 
+[Task 1.3 CPU pilot and Stage 3 evaluation](notebooks/factcheck_training.md) describes collection, review, and the matched FEVER control.
+
 ## Tune the retrieval relevance floor
 
 The floor is disabled by default. The commands below use the re-ranker and

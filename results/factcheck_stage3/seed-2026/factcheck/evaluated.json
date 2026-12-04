@@ -1,0 +1,264 @@
+{
+  "identity": "f9e9d5a08c9ef489f5940837c62c8cf5d268a02fb3372493f89c6b86a3599f4b",
+  "run_id": "b7ec8180b38443e59d8bb64ac93cd8df",
+  "scores": {
+    "fever_dev": {
+      "original": {
+        "accuracy": 0.7337,
+        "macro_f1": 0.7178428773255727,
+        "macro_f1_drop": 0.0,
+        "SUPPORTS/precision": 0.7190184049079754,
+        "SUPPORTS/recall": 0.9838817998656817,
+        "REFUTES/precision": 0.6597799236469796,
+        "REFUTES/recall": 0.925645872715816,
+        "changed_evidence_rows": 0
+      }
+    },
+    "hindi_test": {
+      "original": {
+        "accuracy": 0.6691729323308271,
+        "macro_f1": 0.622805122394053,
+        "macro_f1_drop": 0.0,
+        "SUPPORTS/precision": 0.625,
+        "SUPPORTS/recall": 0.9574468085106383,
+        "REFUTES/precision": 0.6644736842105263,
+        "REFUTES/recall": 0.8706896551724138,
+        "changed_evidence_rows": 0
+      }
+    },
+    "xfact_test": {
+      "original": {
+        "accuracy": 0.4439235485034259,
+        "macro_f1": 0.3705075433699608,
+        "macro_f1_drop": 0.0,
+        "SUPPORTS/precision": 0.42390035033086804,
+        "SUPPORTS/recall": 0.946133796698523,
+        "REFUTES/precision": 0.696078431372549,
+        "REFUTES/recall": 0.08754623921085081,
+        "changed_evidence_rows": 0,
+        "predicted_refutes_rate": 0.07356653443923548,
+        "gold_refutes_rate": 0.5849260728452939,
+        "overlap_high/n": 2552,
+        "overlap_high/accuracy": 0.44592476489028215,
+        "overlap_high/REFUTES/recall": 0.0696245733788396,
+        "overlap_high/SUPPORTS/recall": 0.953081876724931,
+        "overlap_low/n": 64,
+        "overlap_low/accuracy": 0.59375,
+        "overlap_low/REFUTES/recall": 0.5,
+        "overlap_low/SUPPORTS/recall": 0.8333333333333334,
+        "overlap_mid/n": 157,
+        "overlap_mid/accuracy": 0.3503184713375796,
+        "overlap_mid/REFUTES/recall": 0.15315315315315314,
+        "overlap_mid/SUPPORTS/recall": 0.8260869565217391
+      },
+      "masked_verdicts": {
+        "accuracy": 0.4439235485034259,
+        "macro_f1": 0.3705075433699608,
+        "macro_f1_drop": 0.0,
+        "SUPPORTS/precision": 0.42390035033086804,
+        "SUPPORTS/recall": 0.946133796698523,
+        "REFUTES/precision": 0.696078431372549,
+        "REFUTES/recall": 0.08754623921085081,
+        "changed_evidence_rows": 164,
+        "predicted_refutes_rate": 0.07356653443923548,
+        "gold_refutes_rate": 0.5849260728452939
+      },
+      "shuffled_evidence": {
+        "accuracy": 0.575910566173819,
+        "macro_f1": 0.563963861814012,
+        "macro_f1_drop": -0.19345631844405126,
+        "SUPPORTS/precision": 0.4892519346517627,
+        "SUPPORTS/recall": 0.4943527367506516,
+        "REFUTES/precision": 0.6385093167701863,
+        "REFUTES/recall": 0.6337854500616523,
+        "changed_evidence_rows": 2773,
+        "predicted_refutes_rate": 0.5805986296429859,
+        "gold_refutes_rate": 0.5849260728452939
+      }
+    },
+    "xfact_ood": {
+      "original": {
+        "accuracy": 0.27924791086350975,
+        "macro_f1": 0.2580004363352433,
+        "macro_f1_drop": 0.0,
+        "SUPPORTS/precision": 0.23851851851851852,
+        "SUPPORTS/recall": 0.9787234042553191,
+        "REFUTES/precision": 0.9186046511627907,
+        "REFUTES/recall": 0.07136404697380307,
+        "changed_evidence_rows": 0,
+        "predicted_refutes_rate": 0.05988857938718663,
+        "gold_refutes_rate": 0.770891364902507,
+        "overlap_high/n": 1361,
+        "overlap_high/accuracy": 0.27112417340191036,
+        "overlap_high/REFUTES/recall": 0.06362773029439696,
+        "overlap_high/SUPPORTS/recall": 0.9805194805194806,
+        "overlap_low/n": 19,
+        "overlap_low/accuracy": 0.47368421052631576,
+        "overlap_low/REFUTES/recall": 0.3333333333333333,
+        "overlap_low/SUPPORTS/recall": 1.0,
+        "overlap_mid/n": 56,
+        "overlap_mid/accuracy": 0.4107142857142857,
+        "overlap_mid/REFUTES/recall": 0.1794871794871795,
+        "overlap_mid/SUPPORTS/recall": 0.9411764705882353
+      },
+      "masked_verdicts": {
+        "accuracy": 0.2785515320334262,
+        "macro_f1": 0.25710290827740495,
+        "macro_f1_drop": 0.000897528057838326,
+        "SUPPORTS/precision": 0.23834196891191708,
+        "SUPPORTS/recall": 0.9787234042553191,
+        "REFUTES/precision": 0.9176470588235294,
+        "REFUTES/recall": 0.07046070460704607,
+        "changed_evidence_rows": 117,
+        "predicted_refutes_rate": 0.059192200557103065,
+        "gold_refutes_rate": 0.770891364902507
+      },
+      "shuffled_evidence": {
+        "accuracy": 0.6420612813370473,
+        "macro_f1": 0.5253814418140477,
+        "macro_f1_drop": -0.2673810054788044,
+        "SUPPORTS/precision": 0.26582278481012656,
+        "SUPPORTS/recall": 0.3191489361702128,
+        "REFUTES/precision": 0.7848222862632085,
+        "REFUTES/recall": 0.7380307136404698,
+        "changed_evidence_rows": 1436,
+        "predicted_refutes_rate": 0.7249303621169917,
+        "gold_refutes_rate": 0.770891364902507
+      }
+    },
+    "xfact_hindi": {
+      "original": {
+        "refutes_recall": 0.10738255033557047,
+        "refutes_caught": 16,
+        "refutes_recall_drop": 0.0,
+        "changed_evidence_rows": 0,
+        "predicted_refutes_rate": 0.10738255033557047,
+        "gold_refutes_rate": 1.0,
+        "overlap_high/n": 144,
+        "overlap_high/accuracy": 0.08333333333333333,
+        "overlap_high/REFUTES/recall": 0.08333333333333333,
+        "overlap_low/n": 4,
+        "overlap_low/accuracy": 1.0,
+        "overlap_low/REFUTES/recall": 1.0,
+        "overlap_mid/n": 1,
+        "overlap_mid/accuracy": 0.0,
+        "overlap_mid/REFUTES/recall": 0.0
+      },
+      "masked_verdicts": {
+        "refutes_recall": 0.10067114093959731,
+        "refutes_caught": 15,
+        "refutes_recall_drop": 0.0067114093959731586,
+        "changed_evidence_rows": 58,
+        "predicted_refutes_rate": 0.10067114093959731,
+        "gold_refutes_rate": 1.0
+      },
+      "shuffled_evidence": {
+        "refutes_recall": 0.8322147651006712,
+        "refutes_caught": 124,
+        "refutes_recall_drop": -0.7248322147651007,
+        "changed_evidence_rows": 149,
+        "predicted_refutes_rate": 0.8322147651006712,
+        "gold_refutes_rate": 1.0
+      }
+    },
+    "test_time": {
+      "original": {
+        "accuracy": 0.9546456692913385,
+        "macro_f1": 0.9445819256592957,
+        "macro_f1_drop": 0.0,
+        "SUPPORTS/precision": 0.8721413721413721,
+        "SUPPORTS/recall": 0.9755813953488373,
+        "REFUTES/precision": 0.990510619069137,
+        "REFUTES/recall": 0.9468682505399568,
+        "changed_evidence_rows": 0,
+        "predicted_refutes_rate": 0.697007874015748,
+        "gold_refutes_rate": 0.7291338582677165,
+        "overlap_high/n": 827,
+        "overlap_high/accuracy": 0.9576783555018138,
+        "overlap_high/REFUTES/recall": 0.9316239316239316,
+        "overlap_high/SUPPORTS/recall": 0.9916434540389972,
+        "overlap_low/n": 902,
+        "overlap_low/accuracy": 0.9556541019955654,
+        "overlap_low/REFUTES/recall": 0.9556541019955654,
+        "overlap_mid/n": 1446,
+        "overlap_mid/accuracy": 0.9522821576763485,
+        "overlap_mid/REFUTES/recall": 0.946031746031746,
+        "overlap_mid/SUPPORTS/recall": 0.9640718562874252
+      },
+      "masked_verdicts": {
+        "accuracy": 0.944251968503937,
+        "macro_f1": 0.9323443450418538,
+        "macro_f1_drop": 0.012237580617441846,
+        "SUPPORTS/precision": 0.8474059003051883,
+        "SUPPORTS/recall": 0.9686046511627907,
+        "REFUTES/precision": 0.9876824817518248,
+        "REFUTES/recall": 0.9352051835853131,
+        "changed_evidence_rows": 787,
+        "predicted_refutes_rate": 0.6903937007874016,
+        "gold_refutes_rate": 0.7291338582677165
+      },
+      "shuffled_evidence": {
+        "accuracy": 0.8462992125984252,
+        "macro_f1": 0.793716322798407,
+        "macro_f1_drop": 0.15086560286088868,
+        "SUPPORTS/precision": 0.7612359550561798,
+        "SUPPORTS/recall": 0.6302325581395349,
+        "REFUTES/precision": 0.8708891595615104,
+        "REFUTES/recall": 0.9265658747300216,
+        "changed_evidence_rows": 3175,
+        "predicted_refutes_rate": 0.775748031496063,
+        "gold_refutes_rate": 0.7291338582677165
+      }
+    },
+    "test_publisher": {
+      "original": {
+        "accuracy": 0.9566630552546046,
+        "macro_f1": 0.9306932179972367,
+        "macro_f1_drop": 0.0,
+        "SUPPORTS/precision": 0.8252595155709342,
+        "SUPPORTS/recall": 0.9616935483870968,
+        "REFUTES/precision": 0.9913281606572342,
+        "REFUTES/recall": 0.9555653321601408,
+        "changed_evidence_rows": 0,
+        "predicted_refutes_rate": 0.7912603828096786,
+        "gold_refutes_rate": 0.8208739617190322,
+        "overlap_high/n": 673,
+        "overlap_high/accuracy": 0.9687964338781575,
+        "overlap_high/REFUTES/recall": 0.9719222462203023,
+        "overlap_high/SUPPORTS/recall": 0.9619047619047619,
+        "overlap_low/n": 903,
+        "overlap_low/accuracy": 0.955703211517165,
+        "overlap_low/REFUTES/recall": 0.9566184649610678,
+        "overlap_low/SUPPORTS/recall": 0.75,
+        "overlap_mid/n": 1193,
+        "overlap_mid/accuracy": 0.950544844928751,
+        "overlap_mid/REFUTES/recall": 0.9462129527991219,
+        "overlap_mid/SUPPORTS/recall": 0.9645390070921985
+      },
+      "masked_verdicts": {
+        "accuracy": 0.9331888768508487,
+        "macro_f1": 0.8933780164708189,
+        "macro_f1_drop": 0.03731520152641776,
+        "SUPPORTS/precision": 0.7676419965576592,
+        "SUPPORTS/recall": 0.8991935483870968,
+        "REFUTES/precision": 0.9771480804387569,
+        "REFUTES/recall": 0.9406071271447426,
+        "changed_evidence_rows": 786,
+        "predicted_refutes_rate": 0.7901769591910437,
+        "gold_refutes_rate": 0.8208739617190322
+      },
+      "shuffled_evidence": {
+        "accuracy": 0.8699891657638137,
+        "macro_f1": 0.7716744787753741,
+        "macro_f1_drop": 0.1590187392218626,
+        "SUPPORTS/precision": 0.6491228070175439,
+        "SUPPORTS/recall": 0.5967741935483871,
+        "REFUTES/precision": 0.9135322092520536,
+        "REFUTES/recall": 0.9296084469863617,
+        "changed_evidence_rows": 2769,
+        "predicted_refutes_rate": 0.8353196099674973,
+        "gold_refutes_rate": 0.8208739617190322
+      }
+    }
+  }
+}

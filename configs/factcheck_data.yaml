@@ -1,0 +1,288 @@
+collection:
+  pilot_reviews: 600
+  full_reviews: 30000  # the API offered 28,725 unique reviews from the four publishers on 2026-12-03
+  review_examples: 15
+  pilot_workers: 4
+  full_workers: 4  # one thread per publisher; each site is still fetched sequentially
+  full_max_pages: 400  # 100-review pages per publisher × language; no stratum needed more than 80
+  full_page_size: 100
+  max_transient_retries: 2
+  retry_backoff_seconds: [30, 120]
+  max_consecutive_transient_failures: 20  # stop a publisher that keeps failing instead of hammering it
+  min_hindi_examples: 5
+  support_review_examples: 5
+  general_per_true_query: 3
+  true_query_enabled: false
+  support_queries:
+    en: ["government scheme confirmed", "claim is true", "video is genuine", "correct verified"]
+    hi: ["सरकारी योजना सच", "दावा सही", "वीडियो असली", "खबर सच"]
+  targets:
+    usable_share: 0.40
+    publishers: 3
+    train_supports_share: 0.25
+  progress_every: 25
+  max_pages: 12
+  page_size: 50
+  timeout_seconds: 30
+  delay_seconds: 0.5
+  exclude_xfact_publisher_domains: false # report shared domains and reject shared article URLs
+  searches:
+    - {publisher: altnews.in, language: hi}
+    - {publisher: altnews.in, language: en}
+    - {publisher: factly.in, language: en}
+    - {publisher: factly.in, language: hi}
+    - {publisher: newschecker.in, language: en}
+    - {publisher: newschecker.in, language: hi}
+    - {publisher: hindi.newschecker.in, language: hi}
+    - {publisher: vishvasnews.com, language: en}
+    - {publisher: vishvasnews.com, language: hi}
+    - {publisher: newsmeter.in, language: en}
+    - {publisher: newsmeter.in, language: hi}
+    - {publisher: pib.gov.in, language: en}
+    - {publisher: pib.gov.in, language: hi}
+    - {publisher: vishvasnews.com, language: hi, query: "2024 वायरल"}
+    - {publisher: newsmeter.in, language: en, query: "2024 viral video"}
+    - {query: "sarkar ne kaha hai", language: en}
+    - {query: "viral video sach hai", language: hi}
+    - {query: "yeh paisa mil raha hai"}
+    - {publisher: altnews.in, language: hi, query: "2024 वायरल"}
+    - {publisher: altnews.in, language: hi, query: "2026 वायरल"}
+    - {publisher: altnews.in, language: en, query: "2024 viral video"}
+    - {publisher: factly.in, language: en, query: "2024 government scheme"}
+    - {publisher: altnews.in, language: hi, query: "दावा सच"}
+    - {publisher: altnews.in, language: en, query: "claim true"}
+    - {publisher: factly.in, language: en, query: "claim true"}
+    - {publisher: newschecker.in, language: hi, query: "2024 योजना"}
+articles:
+  user_agent: "VeriFact/1.0 (research dataset pilot)"
+  timeout_seconds: 30
+  delay_seconds: 1.0  # at most one request per second per site; a robots.txt Crawl-delay overrides when longer
+  max_redirects: 5
+  max_article_bytes: 3000000
+  max_robots_bytes: 524288
+  min_paragraph_words: 9
+  max_passage_words: 110
+  title_support_min_words: 4
+  related_selectors: '.related-articles, .related-posts, .also-read, .read-more, .recommended, [class*="related-story" i], [id*="related-articles" i], [class*="alsoread" i], [class*="recommendation" i], .wp-block-embed'
+  skip_selectors: "header, footer, nav, aside, blockquote, figure, iframe, form, script, style, [data-nosnippet], .share-buttons, .social-share, .rating-badge, .verdict-banner, .related-posts, .topclaimBlock, .bottomClaimBlock, .contribute, .subscribe-box, .donation-block, .donation-banner, .donate-cta, .mobile-donate-bar, .newsletter-box"
+  skip_prefixes: ["also read", "read more", "disclaimer:", "अस्वीकरण:", "follow us", "claim:", "rating:", "verdict:", "दावा:", "यह भी पढ़ें"]
+  reasoning:
+    linked_headlines: ['^\s*(?:quick\s+)?fact[\s-]*check\s*[:–—-]', '^\s*(?:also read|read more|यह भी पढ़ें|ये भी पढ़ें)(?:\s|:|$)']
+    boilerplate: ['\b(?:subscribe to our|support independent journalism|support our work|consider donating|sign up for our)\b',
+                  'कॉरपोरेट.{0,60}दबाव|आपके सहयोग से संभव|हमारी मदद करें|सहयोगी की जरूरत|फैक्ट चेक जर्नलिज्म']
+    method_openings: ['\b(?:reverse image search|we uploaded|we searched|keyword searches?|invid|google lens|we then searched)\b',
+                      'रिवर्स इमेज|गूगल लेंस|कीफ्रेम|कीवर्ड.*सर्च|अपलोड किया']
+    min_topic_matches: 1
+    topic_stopwords: [the, and, was, were, this, that, has, have, had, not, from, for, with, are, says, said,
+                      claim, claims, "false", real, "true", fake, viral, is, video, videos, footage, clip, photo, image,
+                      post, shared, social, media, shows, showing, article, report, reports,
+                      "इस", "यह", "वह", "उस", "है", "था", "वायरल", "वीडियो", "तस्वीर", "फोटो", "दावा", "शेयर",
+                      "सोशल", "मीडिया", "पोस्ट", "दिख", "रहा", "रही", "किया", "गया", "नहीं", "वाला", "साथ", "लिए"]
+    findings: ['^\s*(?:facts?|fact check/verification|verification|investigation|our findings|what we found|analysis|the truth|to sum (?:it )?up|to conclude|in conclusion|conclusion|सच्चाई|तथ्य(?:ों की जाँच)?|सच क्या है|पड़ताल|पड़ताल|जांच|जाँच|निष्कर्ष|मुख्य निष्कर्ष|कुल मिलाकर)(?=\s*[:–—-]|[,.]|$)\s*[:,.–—-]?\s*',
+               '^\s*(?:to sum (?:it )?up|to conclude|in conclusion|कुल मिलाकर)[,\s]+']
+    claim_headings: ['^\s*(?:the claim|claim|viral claim|दावा|वायरल दावा)(?:\s*[:–—-]|$)']
+    end_headings: ['^\s*(?:our sources|sources|references|result|verdict|rating|स्रोत|फैक्ट चेक परिणाम)(?:\s*[:–—-]|$)']
+    rumour: ['^\s*(?:a|the) claim that\b|^\s*यह दावा कि',
+             '\b(?:being (?:widely |rapidly )?shared|viral (?:post|caption) (?:claims?|says)|circulating on social media|going viral|shared (?:online|on social media) with (?:the )?claim|users? claim(?:s|ed)? that|claiming to show)\b',
+             '^\s*(?:according to social media users|social media users (?:said|claim)|the (?:viral |facebook |x )?(?:post|video|photo|footage).{0,70}(?:caption (?:that )?(?:reads|says)|captioned))\b',
+             'पोस्ट के.{0,20}कैप्शन में लिखा|वायरल (?:पोस्ट|वीडियो) के कैप्शन में|पोस्ट को शेयर करते हुए लिखा',
+             'सोशल मीडिया पर.{0,55}(?:वायरल|शेयर)|वीडियो.{0,50}वायरल हो रहा|दावा किया जा रहा|कैप्शन में दावा|दावे के साथ.{0,40}(?:वायरल|शेयर)']
+    corrective: ['\b(?:actually|instead|in fact|in reality|unrelated|no evidence|no record|none of|dates? back|no such|does not show|did not|was not|is not|were not|confirmed that|identified as|shows that|we found|(?:is|was|were) (?:from|published|filmed|recorded|shot|taken)|scripted|digitally altered)\b',
+                 'असल में|वास्तव में|बल्कि|पुराना वीडियो|कोई संबंध नहीं|साफ़ किया|स्पष्ट किया|पाया कि|जांच में मिला|जाँच में|से नहीं|नहीं किया|नहीं है|से जुड़ा|का है|की है|का था|तारीख़|एडिट किया']
+    methods: ['\b(?:according to|records show|archive(?:d)?|original (?:video|photo|image|report|footage|post)|government order|press release|reverse image search|keyframes?|told (?:us|alt news|factly|newschecker|vishvas news)|we contacted|officer confirmed|news reports?|official (?:document|records?|statement))\b',
+              'के मुताबिक|के अनुसार|रिवर्स इमेज|मूल वीडियो|मूल तस्वीर|आधिकारिक|प्रेस विज्ञप्ति|रिपोर्ट के|से संपर्क किया|ने बताया|ने पुष्टि की|अखबार की']
+    restatement_overlap: 0.62
+    min_new_tokens: 5
+    conclusion_new_tokens: 8
+  publishers:
+    altnews.in:
+      policy_url: https://www.altnews.in/about/
+      body_selectors: [".article-body", "[itemprop=articleBody]", ".entry-content", ".post-content", "article"]
+    factly.in:
+      policy_url: https://fcnapp.mcaindia.in/application/applicationfactly-media-research8527
+      body_selectors: ["article .entry-content", ".post-content", ".entry-content", "article"]
+      fact_panel_in_blockquote: true
+      # Unclosed video embeds swallow the following paragraphs; keep them, drop only the player.
+      unclosed_embed_selector: "figure.wp-block-embed"
+      embed_player_selector: ".wp-block-embed__wrapper, iframe, figcaption"
+    newschecker.in: &newschecker
+      policy_url: https://newschecker.in/more-information
+      publisher_domain: newschecker.in
+      body_selectors: [".post-article-content", ".entry-content", "[itemprop=articleBody]"]
+    hindi.newschecker.in: *newschecker
+    vishvasnews.com:
+      policy_url: https://www.vishvasnews.com/ethics-compliance-framework/
+      article_scope_class: repeated_article_area
+      body_selectors: [".view-full", ".article-detail", ".article-content", ".entry-content", "[itemprop=articleBody]"]
+    newsmeter.in:
+      policy_url: https://fcnapp.mcaindia.in/application/applicationnewsmeter6b51
+      body_selectors: ["#post-content-wrapper .pasted-from-word-wrapper", "#post-content-wrapper", ".article-body", ".article-body-content", ".story-content", "[itemprop=articleBody]", "article"]
+    pib.gov.in:
+      policy_url: https://www.pib.gov.in/content/3604_2_CopyrightPolicy.aspx
+      article_path: '(?i)^/pressreleasepage\.aspx$'
+      body_selectors: [".innner-page-main-about-us-content-right-part", "#ContentPlaceHolder1_divContent", ".release-content", "article"]
+    boomlive.in: &boom
+      policy_url: https://www.boomlive.in/republishing-guidelines
+      publisher_domain: boomlive.in
+      disabled_reason: no_derivatives_permission
+      body_selectors: [".article-body", ".story-content", "[itemprop=articleBody]", "article"]
+    hindi.boomlive.in: *boom
+    indiatoday.in:
+      policy_url: https://www.indiatoday.in/correction-policy
+      disabled_reason: dataset_permission_required
+      body_selectors: [".story-with-main-sec", "[class*=Story_body]", "[itemprop=articleBody]", "article"]
+title_support:
+  min_words: 4
+  near_copy_similarity: 0.84
+  prefix: '^(?:(?:fact[\s-]*check|verification|फैक्ट[\s-]*चेक|पड़ताल|पड़ताल)\s*[:–—-]\s*)+'
+  # The copula group must not consume the space before "falsely": the old form left "... is" behind.
+  distribution_suffix: '(?:\s+(?:is|was|were|are|being))?\s+(?:falsely|wrongly|misleadingly) (?:shared|circulated|passed off) (?:as|with|to claim)\b.*$'
+  labels_only: ['(?:fact[\s-]*check|verdict|false|fake|misleading|viral(?: claim| video)?|true|correct)(?:\s*[:.,–—!-])?',
+                '(?:(?:the|a|viral)\s+)?(?:claim|post)\s+(?:of|that|claiming)\s+.+\s+(?:is|are)\s+(?:fake|false|misleading)[.!]?',
+                '(?:दावा|फैक्ट[\s-]*चेक|फर्जी|फ़र्ज़ी|भ्रामक|सच|गलत|वायरल)(?:\s*[:।.!–—-])?']
+  negation: ["not", "no", "never", "cannot", "didn't", "doesn't", "isn't", "aren't", "wasn't", "weren't",
+             "hasn't", "haven't", "hadn't", "can't", "won't", "without", "नहीं", "नही", "मत", "न था", "न थी",
+             "nahi", "nahin", "nhi"]
+ratings:
+  map:
+    "false": REFUTES
+    fake: REFUTES
+    "mostly false": REFUTES
+    incorrect: REFUTES
+    "true": SUPPORTS
+    correct: SUPPORTS
+    accurate: SUPPORTS
+    verified: SUPPORTS
+    genuine: SUPPORTS
+    "mostly true": drop
+    misleading: review_refutes
+    "false and misleading": review_refutes
+    mixed: drop
+    "half true": drop
+    "hard to categorise": drop
+    "altered photo": REFUTES
+    "altered video": REFUTES
+    "digitally altered": REFUTES
+    "partly true": drop
+    unverifiable: drop
+    unproven: drop
+    "फर्जी": REFUTES
+    "फ़र्ज़ी": REFUTES
+    "झूठा": REFUTES
+    "गलत": REFUTES
+    "सच": SUPPORTS
+    "सही": SUPPORTS
+    "भ्रामक": review_refutes
+  publisher_overrides: {}
+  approved_misleading_urls: []
+split:
+  dev_start: "2025-07-01"
+  test_start: "2026-01-01"
+  held_out_publishers: [newsmeter.in]  # unseen-publisher test; factly.in has most true-rated reviews
+  # dev_start/test_start above are only a fallback: with proportions set, the cut-offs are the review-date
+  # percentiles (70/10/20 by count) over all collected non-holdout reviews, e.g. 2015–2026 in the full run.
+  chronological_proportions: [0.70, 0.10, 0.20]
+balance:
+  refutes_share: 0.60
+  seed: 42
+  # NLI profiles: balance train within (publisher, language, overlap decile)
+  # cells instead of at random, so SUPPORTS and REFUTES have the same
+  # claim-evidence word-overlap distribution. null keeps random balancing.
+  overlap_bins: 10
+references:
+  fever_train: data/processed/fever/train.jsonl
+  fever_dev: data/processed/fever/dev.jsonl
+  hindi_train: data/processed/hindi/train.jsonl
+  hindi_dev: data/processed/hindi/dev.jsonl
+  hindi_test: data/processed/hindi/translated_test.jsonl
+  xfact_train: data/raw/x-fact/data/x-fact/train.all.tsv
+  xfact_dev: data/raw/x-fact/data/x-fact/dev.all.tsv
+  xfact_test: data/raw/x-fact/data/x-fact/test.all.tsv
+  xfact_ood: data/raw/x-fact/data/x-fact/ood.tsv
+  xfact_zeroshot: data/raw/x-fact/data/x-fact/zeroshot.tsv
+indicclaimbuster:
+  enabled: false
+  path: null
+  columns: {claim_col: claim, evidence_col: evidence, label_col: label, lang_col: language}
+
+independent_nli:
+  enabled: true
+  model: MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7
+  revision: b5113eb38ab63efdd7f280f8c144ea8b13f978ce
+  device: cpu
+  precision: fp32
+  cpu_threads: 6
+  batch_size: 24
+  max_length: 256  # pairs longer than this are skipped, never truncated
+  contradiction_threshold: 0.70  # 0.7–0.8 borderline sample was 5/5 good; 0.6–0.7 had 2 bad of 5
+  entailment_threshold: 0.90
+  near_copy_similarity: 0.84  # claim vs passage for the original (REFUTES) claim and the final output guard
+  correction_near_copy_similarity: 0.84  # corrected statement vs its passage; see report correction_near_copy_sweep
+  max_corrections: 10
+  max_unsupported_share: 0.5  # a correction may add at most half its content words beyond the passage
+  corrections:
+    # A SUPPORTS claim must be a standalone statement about the world, not a verdict,
+    # a description of the fact-checker's search, or a sentence that needs context.
+    verdict_words: ["false", falsely, fake, misleading, baseless, hoax, untrue, debunked, fabricated, rumour, rumor,
+                    "गलत", "ग़लत", "फर्जी", "फ़र्ज़ी", "फेक", "भ्रामक", "झूठा", "झूठी", "झूठे", "अफवाह", "अफ़वाह"]
+    clause_separators: '\s*[,;|।:]\s*|\s+[–—-]\s+'
+    viral_tail: '(?:\bviral|\bgoes viral|वायरल)\s*[.!।]?\s*$'
+    first_person: [we, our, us, ourselves, "हम", "हमने", "हमें", "हमारी", "हमारे", "हमारा"]
+    fact_checker_names: [alt news, factly, newschecker, vishvas news, newsmeter, boom, "विश्वास न्यूज", "विश्वास न्यूज़",
+                         "ऑल्ट न्यूज़", "न्यूज़चेकर", "फैक्टली"]
+    process_patterns: ['\b(?:reverse image search|keyword search(?:es)?|google lens|invid|keyframes?|search(?:ed)? (?:did not|didn''t) (?:yield|return|show)|we (?:found|searched|contacted|uploaded))\b',
+                       'रिवर्स इमेज|गूगल लेंस|कीफ्रेम|कीवर्ड.{0,20}सर्च|सर्च करने पर|पड़ताल में|पड़ताल में|जांच में पाया|जाँच में पाया']
+    anaphoric_openings: [he, she, it, they, his, her, its, their, him, them, there, also,
+                         "उन्होंने", "उसने", "उस", "वह", "वे", "उनके", "उनकी", "उनका", "उसके", "उसकी", "उसका",
+                         "इसके", "इसकी", "इसका", "इन्होंने"]
+    # Not "है": Hindi is verb-final, so a complete sentence ends in है/था. A cut-off one ends in a postposition.
+    dangling_endings: [is, was, are, were, the, a, an, of, to, and, as, that, with, by, for, in, "on", from, or, but,
+                       "का", "की", "के", "को", "में", "से", "और", "कि", "ने", "पर"]
+    strip_openers: ['(?:in reality|in fact|actually|instead|however|therefore|thus|hence|that is|in short)\s*,\s*',
+                    '(?:this|it|which) (?:suggests|shows|indicates|proves|confirms|means|makes it clear) that\s+',
+                    '(?:असल में|वास्तव में|दरअसल|यानी|यानि|अर्थात|हालांकि|इसलिए)\s*,?\s*',
+                    'इससे (?:साफ|साफ़|स्पष्ट) (?:हो जाता|होता) है कि\s*']
+    pronouns: [he, she, him, his, her, they, them, their, "वह", "वे", "उसने", "उन्होंने", "उनके", "उनकी", "उनका"]
+    early_pronoun_window: 4
+    context_patterns: ['\b(?:during that time|at that time|the same day|on that day|in this case|the above)\b',
+                       'उस दौरान|उस समय|इस दौरान|उसी दिन|उपरोक्त']
+    verb_cues: [is, are, was, were, be, been, being, am, has, have, had, do, does, did, will, would, can, could,
+                shall, should, may, might, must, show, shows, shown, say, says, said, took, take, takes, made, make,
+                makes, belongs, belong, comes, came, come, went, goes, gave, give, told, tells, began, held, met,
+                won, lost, left, found, got, became, become, means, meant, refers, depicts, contains, includes,
+                "है", "हैं", "था", "थी", "थे", "हो", "होगा", "होगी", "हुआ", "हुई", "हुए", "गया", "गई", "गयी", "गए",
+                "किया", "किए", "दिया", "दी", "दिए", "लिया", "ली", "कहा", "कही", "बताया", "मिला", "मिली", "रहा",
+                "रही", "रहे", "सकता", "सकती", "सकते", "करता", "करती", "करते", "जाता", "जाती", "जाते",
+                hai, hain, tha, thi]
+    # Referents that need the article: a demonstrative must point at the viral item itself.
+    demonstratives: [this, these, those, such, "यह", "ये", "इस", "इसी", "इन", "उस", "उसी", "उन", "वो", "ऐसा", "ऐसी", "ऐसे"]
+    media_nouns: [video, videos, photo, photos, image, images, picture, pictures, clip, clips, footage, post, posts,
+                  screenshot, audio, message, tweet, letter, graphic, claim, viral,
+                  "वीडियो", "तस्वीर", "तस्वीरें", "फोटो", "पोस्ट", "क्लिप", "फुटेज", "ऑडियो", "मैसेज", "पत्र",
+                  "स्क्रीनशॉट", "दावा", "दावे", "वायरल"]
+    generic_subjects: [incident, event, man, woman, person, girl, boy, child, accused, leader, turban, same, above,
+                       said, latter, former, place, building, area, matter, case]
+    inference_patterns: ['\b(?:clearly|which|this|that) (?:shows?|indicates?|proves?|confirms?|suggests?) that\b',
+                         '\bmakes? it clear\b', 'साफ (?:पता चलता|दिखता|होता) है', 'स्पष्ट (?:होता|है) कि']
+  long_hypothesis_topic_terms: 4
+  topic_anchors_long: 2
+  attributed_repost_prefixes:
+    - '^\s*(?:claimed by|claim review|reviewed by|fact checked by)\s*[:–—-]'
+    - '^\s*(?:फेसबुक|इंस्टाग्राम|एक्स)\s+(?:यूजर|यूज़र|यूज़र|अकाउंट|यूज़र्स).{0,110}(?:दावा|लिखा|पोस्ट किया)'
+    - '^\s*इस\s+पोस्ट\s+के\s+मुताबिक'
+    - '^\s*[^।.!?]{0,120}(?:फेसबुक|इंस्टाग्राम|सोशल मीडिया)\s+पर\s+शेयर\s+करते\s+हुए\s+लिखा'
+    - '^\s*(?:also\s+read|read(?:\s+more)?|पढ़ें|पढ़ें|और पढ़ें)\s*[:–—-]'
+    - '^\s*(?:it|the\s+(?:caption|post|message|viral post))\s+reads(?:[:,]|\s+[“"])'
+    - '^\s*(?:a\s+)?(?:facebook|instagram|twitter|x|social media)\s+user.{0,130}\b(?:caption|claiming|claims?)\b'
+    - '^\s*[^.!?।]{0,95}\b(?:shared|posted|tweeted)\b.{0,80}\b(?:with the caption|claiming that)\b'
+    - '^\s*[^।.!?]{0,100}(?:वीडियो|पोस्ट)\s+ट्वीट करते हुए\s+(?:बताया|लिखा|दावा किया)'
+  train_negation_gap: 0.10
+  windows:
+    limit: 12
+    max_sentences: 3
+    min_words: 5
+    categories: [conclusion, findings, body_reasoning, method_only]
+
+claim_only_baseline:
+  max_features: 200000
+  C: 4.0

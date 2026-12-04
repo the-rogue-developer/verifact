@@ -1,0 +1,52 @@
+[
+ {
+  "threshold": -0.37,
+  "kept_relevant": {
+   "en": 63,
+   "hi": 46,
+   "hi-Latn": 40
+  },
+  "kept_irrelevant": 52,
+  "precision": 0.741
+ },
+ {
+  "threshold": 0.0,
+  "kept_relevant": {
+   "en": 62,
+   "hi": 46,
+   "hi-Latn": 38
+  },
+  "kept_irrelevant": 52,
+  "precision": 0.737
+ },
+ {
+  "threshold": 1.0,
+  "kept_relevant": {
+   "en": 62,
+   "hi": 45,
+   "hi-Latn": 29
+  },
+  "kept_irrelevant": 42,
+  "precision": 0.764
+ },
+ {
+  "threshold": 2.0,
+  "kept_relevant": {
+   "en": 56,
+   "hi": 40,
+   "hi-Latn": 26
+  },
+  "kept_irrelevant": 32,
+  "precision": 0.792
+ },
+ {
+  "threshold": 3.0,
+  "kept_relevant": {
+   "en": 54,
+   "hi": 38,
+   "hi-Latn": 19
+  },
+  "kept_irrelevant": 24,
+  "precision": 0.822
+ }
+]

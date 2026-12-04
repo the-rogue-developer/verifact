@@ -1,0 +1,65 @@
+{
+  "dev": {
+    "accuracy": 0.9393723252496433,
+    "macro_f1": 0.9263138295410095,
+    "per_class": {
+      "SUPPORTS": {
+        "precision": 0.9088863892013498,
+        "recall": 0.9417249417249417,
+        "f1-score": 0.9250143102461362,
+        "support": 858.0
+      },
+      "REFUTES": {
+        "precision": 0.9702774108322325,
+        "recall": 0.9483537766300839,
+        "f1-score": 0.9591903362716291,
+        "support": 1549.0
+      },
+      "NOT ENOUGH INFO": {
+        "precision": 0.8902743142144638,
+        "recall": 0.8992443324937027,
+        "f1-score": 0.8947368421052632,
+        "support": 397.0
+      },
+      "accuracy": 0.9393723252496433,
+      "macro avg": {
+        "precision": 0.9231460380826819,
+        "recall": 0.9297743502829094,
+        "f1-score": 0.9263138295410095,
+        "support": 2804.0
+      },
+      "weighted avg": {
+        "precision": 0.9401651690645607,
+        "recall": 0.9393723252496433,
+        "f1-score": 0.9396072166161654,
+        "support": 2804.0
+      }
+    },
+    "confusion_matrix": {
+      "labels": [
+        "SUPPORTS",
+        "REFUTES",
+        "NOT ENOUGH INFO"
+      ],
+      "matrix": [
+        [
+          808,
+          30,
+          20
+        ],
+        [
+          56,
+          1469,
+          24
+        ],
+        [
+          25,
+          15,
+          357
+        ]
+      ]
+    },
+    "n": 2804,
+    "single_class_test": false
+  }
+}

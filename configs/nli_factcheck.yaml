@@ -1,0 +1,52 @@
+task: {type: pair} # keep the original three-way NLI head
+model:
+  max_length: 320
+train:
+  epochs: 2
+  learning_rate: 1.5e-5
+  batch_size: 16
+  grad_accum: 1
+  eval_batch_size: 32
+  warmup_ratio: 0.06
+  weight_decay: 0.01
+  fp16: true
+  class_weights: false # the two arms have matched label counts
+  checkpoint_steps: 250 # one mid-arm checkpoint: each save uploads the multi-GB state backup, and an arm is ~496 steps
+  final_fp16: true
+tracking:
+  enabled: true
+  experiment: verifact-factcheck-training
+matrix:
+  seeds: [42, 13, 2026]
+  root: artifacts/factcheck-training
+  scratch: artifacts/factcheck-training-scratch
+  restore_from: null
+  kaggle_backup_dataset: null
+  checkpoint_gib: 3.5
+  final_model_gib: 0.6
+  reserve_gib: 0.5
+  storage_budget_gib: null
+  checkpoint_template: "artifacts/full-training/full/seed-{seed}/hindi/best"
+  collection_config: configs/factcheck_data.yaml
+  collection_dir: data/processed/factchecks/full
+  evaluation_batch_size: 32
+  # Share of claim content words found in the evidence. 0.5 is the floor the
+  # collection's grounding rule sets for derived SUPPORTS, so "low" holds
+  # only REFUTES in the fact-check tests; "high" is where copying would pay.
+  overlap_buckets:
+    edges: [0.5, 0.8]
+    names: [low, mid, high]
+  # "Is the X-Fact gain real?" (Stage 3 vs Task 1.2 Hindi, mean over seeds):
+  # REFUTES recall must rise, SUPPORTS recall may fall by at most this much,
+  # and shuffled evidence must cost at least this much macro-F1.
+  gain_check:
+    max_supports_recall_drop: 0.05
+    min_shuffle_macro_f1_drop: 0.05
+  diagnostic:
+    shuffle_seed: 42
+    fallback_mask_token: "[MASK]"
+    verdict_words: ["fact check", fake, "false", "mostly false", misleading, "true", correct, incorrect,
+                    "not true", untrue, fabricated, baseless, hoax, genuine, authentic,
+                    "फर्जी", "फ़र्ज़ी", "फर्ज़ी", "फ़र्जी", "झूठ", "झूठा", "झूठी", "झूठे",
+                    "गलत", "ग़लत", "सच", "सच्चा", "सच्ची", "सही", "भ्रामक", "निराधार",
+                    "jhooth", "jhuth", "jhootha", "jhoothi", "galat", "sach", "sahi", "farzi", "farji", "bhramak"]

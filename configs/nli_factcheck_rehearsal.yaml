@@ -1,0 +1,85 @@
+# Stage 3b: Stage 3 with a rehearsal mix that keeps all three labels.
+# Same seeds, start checkpoints and evaluation as configs/nli_factcheck.yaml.
+task: {type: pair} # keep the original three-way NLI head
+model:
+  max_length: 320
+train:
+  epochs: 2
+  learning_rate: 1.5e-5
+  batch_size: 16
+  grad_accum: 1
+  eval_batch_size: 32
+  warmup_ratio: 0.06
+  weight_decay: 0.01
+  fp16: true
+  class_weights: false # the two arms have matched label counts
+  # One mid-arm checkpoint, as in Stage 3: each save uploads the multi-GB state
+  # backup (2.5-7 min each on Kaggle), and an arm is ~1,190 steps.
+  checkpoint_steps: 600
+  final_fp16: true
+tracking:
+  enabled: true
+  experiment: verifact-factcheck-training
+matrix:
+  stage: stage3b
+  title: Stage 3b
+  arm_names: {factcheck: Stage 3b, control: Matched control}
+  # Built locally by scripts/build_rehearsal_mix.py (the NEI screen needs the
+  # independent NLI model), uploaded, and re-audited before training.
+  rehearsal_dir: data/processed/factchecks/stage3b
+  seeds: [42, 13, 2026]
+  root: artifacts/factcheck-rehearsal
+  scratch: artifacts/factcheck-rehearsal-scratch
+  restore_from: null
+  kaggle_backup_dataset: null
+  checkpoint_gib: 3.5
+  final_model_gib: 0.6
+  reserve_gib: 0.5
+  storage_budget_gib: null
+  checkpoint_template: "artifacts/full-training/full/seed-{seed}/hindi/best"
+  collection_config: configs/factcheck_data.yaml
+  collection_dir: data/processed/factchecks/full
+  evaluation_batch_size: 32
+  # Share of claim content words found in the evidence. 0.5 is the floor the
+  # collection's grounding rule sets for derived SUPPORTS, so "low" holds
+  # only REFUTES in the fact-check tests; "high" is where copying would pay.
+  overlap_buckets:
+    edges: [0.5, 0.8]
+    names: [low, mid, high]
+  # "Is the X-Fact gain real?" (Stage 3 vs Task 1.2 Hindi, mean over seeds):
+  # REFUTES recall must rise, SUPPORTS recall may fall by at most this much,
+  # and shuffled evidence must cost at least this much macro-F1.
+  gain_check:
+    max_supports_recall_drop: 0.05
+    min_shuffle_macro_f1_drop: 0.05
+  # Fixed before the run (mean over seeds). Hindi-test NEI recall is soft: n = 142.
+  success_criteria:
+    max_regression: 0.02      # FEVER dev and Hindi test macro-F1 vs the start checkpoint
+    fever_nei_recall: 0.80    # Task 1.2 Hindi: 0.857; Stage 3: 0.389
+    hindi_nei_recall: 0.70    # soft; Task 1.2 Hindi: 0.761
+    in_domain_macro_f1: 0.90  # test_time and NewsMeter holdout
+  diagnostic:
+    shuffle_seed: 42
+    fallback_mask_token: "[MASK]"
+    verdict_words: ["fact check", fake, "false", "mostly false", misleading, "true", correct, incorrect,
+                    "not true", untrue, fabricated, baseless, hoax, genuine, authentic,
+                    "फर्जी", "फ़र्ज़ी", "फर्ज़ी", "फ़र्जी", "झूठ", "झूठा", "झूठी", "झूठे",
+                    "गलत", "ग़लत", "सच", "सच्चा", "सच्ची", "सही", "भ्रामक", "निराधार",
+                    "jhooth", "jhuth", "jhootha", "jhoothi", "galat", "sach", "sahi", "farzi", "farji", "bhramak"]
+rehearsal:
+  seed: 2026              # one fixed mix for all three training seeds
+  # The fact-check slot is fact-check train (3,965) + 800 FEVER NEI rows. The 800
+  # NEI fact-check pairs first planned there were dropped on 2026-12-04: an
+  # overlap-only model found 91-97% of them ("low overlap -> NEI" shortcut).
+  shares: {factcheck: 0.50, fever: 0.35, hindi: 0.15}
+  extra_fever_nei: 800    # shared by both arms; keeps NEI at ~25% of the mix
+  fever_dev_rows: 1000    # held-out FEVER train rows in the combined dev set (FEVER dev stays a pure test)
+  nei:
+    counts: {test_time: 500}    # evaluation only (test_time_3way); half random, half BM25
+    bm25_ranks: [5, 20]         # ranks among passages from other articles
+    bm25_slack: 40
+    random_max_overlap: 0.2     # random half only; BM25 neighbours share words by design
+    neutral_min: 0.90           # independent NLI must call the pair neutral
+    candidates_per_claim: 3     # the 0.9 neutral screen keeps only ~24-31% of single candidates
+    oversample: 1.5             # claims tried per round = 1.5 x the pairs wanted per half
+    min_pool: 25                # languages with fewer passages (Hinglish: 3 rows) get no NEI pairs

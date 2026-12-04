@@ -8,13 +8,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from verifact.config import load_config  # noqa: E402
 from verifact.experiments.checkpoints import check_disk, directory_bytes  # noqa: E402
-from verifact.experiments.factcheck_matrix import prepare_inputs, run_matrix  # noqa: E402
+from verifact.experiments.factcheck_matrix import prepare_inputs, prepare_rehearsal, run_matrix  # noqa: E402
 from verifact.experiments.kaggle_storage import publish_storage, restore_storage  # noqa: E402
 
 
 def main(argv: list[str] | None = None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="configs/nli_factcheck.yaml")
+    parser.add_argument("--config", default="configs/nli_factcheck.yaml",
+                        help="configs/nli_factcheck_rehearsal.yaml runs Stage 3b")
     parser.add_argument("--through-seed", type=int)
     parser.add_argument("--preflight", action="store_true")
     parser.add_argument("--set", nargs="*", default=[])
@@ -35,7 +36,7 @@ def main(argv: list[str] | None = None):
             parser.error(f"Missing local Task 1.2 Hindi checkpoint for seed {seed}: {model}")
     if matrix.get("restore_from"):
         restore_storage(root, Path(matrix["restore_from"]))
-    finished = all((root / "stage3" / f"seed-{seed}" / arm / "trained.json").is_file()
+    finished = all((root / matrix.get("stage", "stage3") / f"seed-{seed}" / arm / "trained.json").is_file()
                    for seed in seeds for arm in ("factcheck", "control"))
     check_disk(root, scratch, matrix, directory_bytes(root / "active"), finished=finished)
     collection = load_config(matrix["collection_config"])
@@ -43,6 +44,10 @@ def main(argv: list[str] | None = None):
                    "shuffle_seed": matrix["diagnostic"]["shuffle_seed"],
                    "stopwords": set(collection["articles"]["reasoning"]["topic_stopwords"])}
     data = prepare_inputs(Path(matrix["collection_dir"]), collection["references"], scratch / "inputs", diagnostics)
+    if matrix.get("rehearsal_dir"):  # Stage 3b: both arms come from the audited rehearsal build
+        data = prepare_rehearsal(data, Path(matrix["rehearsal_dir"]), scratch / "inputs")
+        sizes = {arm: sum(1 for _ in open(path, encoding="utf-8")) for arm, path in data["arm_files"].items()}
+        print(f"Audited the {matrix.get('title', 'Stage 3b')} mix: {sizes} rows per arm", flush=True)
     print(f"Audited {len(data['train'])} fact-check training rows. Seeds: {seeds}", flush=True)
     if args.preflight:
         return data

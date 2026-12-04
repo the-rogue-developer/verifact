@@ -341,3 +341,66 @@ The matrix writes its report to `STATE/stage3/RESULTS.md`. It contains:
 - the "is the X-Fact gain real?" check;
 - the gains over the text-only baselines;
 - every metric with masked and shuffled variants and overlap buckets.
+
+**Measured (2026-12-04 run):** 216 min from the first training run to the
+last evaluation, plus setup. The estimate above was too low:
+- **Training arms took 12–17 min each.** Compute was only about 3–4 min
+  (≈ 2.8 steps/s); the rest was the two checkpoint uploads and the final
+  backup, 2.5–7 min each.
+- **Each model evaluation took 13.0 min,** about 53 pairs/s including
+  loading.
+- Seed-level backups between runs added about 13 min in total.
+
+## Stage 3b: rehearsal mix (all three labels)
+
+Stage 3 trained on 2 labels only and the models forgot NOT ENOUGH INFO
+(FEVER dev NEI recall 0.857 → 0.389, Hindi test 0.761 → 0.171). Stage 3b uses
+the same seeds, start checkpoints and evaluation with a rehearsal mix.
+
+### Step 1: build the mix locally
+
+```
+python scripts/build_rehearsal_mix.py --config configs/nli_factcheck_rehearsal.yaml
+```
+
+It writes `data/processed/factchecks/stage3b/`:
+- **NEI fact-check pairs** (`nei_{train,dev,test_time}.jsonl`; 800 / 300 /
+  500): a claim with a passage from a different article of the same split and
+  language. Half are random passages (claim overlap < 0.2), half BM25
+  neighbours at ranks 5–20 among other articles (no overlap cap: they share
+  words by design, so NEI is not simply "low overlap"). The independent NLI
+  model must call every pair neutral ≥ 0.9.
+- **Leak audit:** claim and passage come from the same split; no NEI
+  passage occurs in another fact-check split; train NEI passages occur in no
+  evaluation set (X-Fact, FEVER dev, Hindi test and dev).
+- **Training arms:** `train_factcheck.jsonl` (fact-check + NEI ≈ 50%,
+  label-balanced FEVER ≈ 35%, Hindi-claim stage-2 rows ≈ 15%) and
+  `train_control.jsonl` (same FEVER and Hindi rows; the fact-check share
+  replaced by unused FEVER rows with the same labels).
+- **Combined dev** (`dev.jsonl`): fact-check dev + NEI dev + Hindi dev +
+  1,000 held-out FEVER train rows. FEVER dev stays an untouched test.
+- **`report.json`:** file hashes, the audit, the mix, overlap per label
+  (mean and deciles) and a 3-way overlap-only baseline.
+
+### Step 2: Kaggle
+
+Notebook: [`kaggle_factcheck_stage3b.ipynb`](kaggle_factcheck_stage3b.ipynb).
+Inputs: `verifact-factcheck-stage3-inputs`, `verifact-factcheck-stage3b-inputs`
+(the build folder) and `verifact-rolling-state`. Backups go to the private
+`verifact-factcheck-stage3b-state`. Settings as in Stage 3.
+
+The matrix rechecks every rehearsal file against `report.json`, reruns the
+leak and claim-overlap audits, and adds `test_time_3way` (test_time plus its
+NEI pairs, decided three-way) to the evaluation. The checkpointed matrix
+keeps the final model; the dev set is a monitor, not a selector.
+
+**Success criteria** (mean over seeds, fixed before the run):
+1. FEVER dev and Hindi test macro-F1 ≥ Task 1.2 − 0.02 (paired by seed).
+2. FEVER dev NEI recall ≥ 0.80.
+3. Hindi test NEI recall ≥ 0.70: soft, reported with a 95% Wilson interval
+   (n = 142).
+4. test_time and NewsMeter macro-F1 ≥ 0.90.
+5. Stage 3b beats its control on test_time and NewsMeter.
+
+X-Fact is still reported but not judged: shuffled evidence improved every
+Stage 3 model, so it does not measure evidence use.

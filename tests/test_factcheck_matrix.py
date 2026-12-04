@@ -198,3 +198,44 @@ def test_xfact_section_lists_both_baselines_with_recall_and_shuffle():
     assert "| Overlap-only | 0.0000 | 0.6667 | 0.7500 |" in report
     # Stage 3 Hindi REFUTES recall 0.55 vs the claim-only baseline's 0.50.
     assert "| REFUTES recall vs claim-only baseline (context, not judged) | -0.0467 ± 0.0000 | -0.0467 ± 0.0000 | 0.0500 ± 0.0000 |" in report
+
+
+def test_stage3b_matrix_trains_given_arms_and_judges_success_criteria(tmp_path, tiny_nli_model_dir, monkeypatch):
+    pytest.importorskip("mlflow")
+    monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", "true")
+    config = load_config(ROOT / "configs" / "nli_factcheck_rehearsal.yaml")
+    config["matrix"].update(root=str(tmp_path / "persistent"), scratch=str(tmp_path / "scratch"),
+                            checkpoint_template=str(tmp_path / "seed-{seed}" / "best"),
+                            checkpoint_gib=0, final_model_gib=0, reserve_gib=0, evaluation_batch_size=4)
+    config["model"]["max_length"] = 32
+    config["train"].update(epochs=1, batch_size=2, eval_batch_size=2, checkpoint_steps=1,
+                           fp16=False, final_fp16=False, num_workers=0)
+    shutil.copytree(tiny_nli_model_dir, tmp_path / "seed-42" / "best")
+    nei = pair(3, NEI, "nei", text="The weather was pleasant.")
+    dev = [pair(1, SUPPORTS, "dev", text="The date is correct."), pair(2, REFUTES, "dev", text="This is false.")]
+    frames = {name: [pair(1, REFUTES, "hindi", "hi", text="यह झूठा है।")] if name == "xfact_hindi" else dev
+              for name in factcheck_matrix.EVALUATIONS}
+    for name in ("fever_dev", "hindi_test", "test_time_3way"):
+        frames[name] = dev + [nei]
+    arms = {"factcheck": [pair(1, SUPPORTS, "train"), pair(2, REFUTES, "train"), nei],
+            "control": [pair(1, SUPPORTS, "fever"), pair(2, REFUTES, "fever"), pair(4, NEI, "fever")]}
+    paths = {}
+    for name, rows in {**frames, "dev": dev + [nei], **{f"arm_{arm}": rows for arm, rows in arms.items()}}.items():
+        paths[name] = tmp_path / "input" / f"{name}.jsonl"
+        write_jsonl(rows, paths[name])
+    rehearsal = {"mix": {"total": 3, "parts": {"factcheck": 3, "fever": 0, "hindi": 0},
+                         "labels": {"factcheck": {SUPPORTS: 1, REFUTES: 1, NEI: 1}}, "control_replacement": {}},
+                 "overlap": {"mix": {NEI: {"n": 1, "mean": 0.0, "deciles": [0.0] * 9}}},
+                 "overlap_only_3way": {"mix": {"combined_dev": {"majority_rate": 0.4, "macro_f1": 0.3,
+                                                                "recall": {NEI: 0.2}, "precision": {NEI: 0.5}}}}}
+    data = {"files": {name: path for name, path in paths.items() if not name.startswith("arm_")},
+            "arm_files": {arm: paths[f"arm_{arm}"] for arm in arms}, "train": arms["factcheck"],
+            "held_out": frames, "reference_hashes": {"fixture": "test"}, "rehearsal_report": rehearsal}
+    results = factcheck_matrix.run_matrix(config, data, [42])
+    scores = results[42]["factcheck"]
+    assert {f"{NEI}/recall", f"{NEI}/support"} <= set(scores["test_time_3way"]["original"])
+    report = (tmp_path / "persistent" / "stage3b" / "RESULTS.md").read_text(encoding="utf-8")
+    assert report.startswith("## Stage 3b matched continuations")
+    assert report.index("### Success criteria") < report.index("### X-Fact primary metrics")
+    assert "Verdict: Stage 3b" in report and "Matched control" in report
+    assert "3-way overlap-only baseline" in report and "test_time with NEI pairs" in report

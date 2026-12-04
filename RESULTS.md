@@ -247,10 +247,11 @@ than the control: −0.024 macro-F1 on FEVER dev and −0.063 on the Hindi test.
 
 **Fixes after this run:**
 - NEI precision and recall are now part of the Stage 3 evaluation.
-- Checkpoint selection now scores dev macro-F1 over the labels present in
-  dev. It had averaged in an always-zero NEI F1, which is why
-  `training_metrics.json` shows ~0.63 dev macro-F1 for a model at ~0.95.
-  The ranking of checkpoints was unaffected.
+- Dev macro-F1 is now scored over the labels present in dev. It had
+  averaged in an always-zero NEI F1, which is why `training_metrics.json`
+  shows ~0.63 dev macro-F1 for a model at ~0.95. No model choice depended
+  on it: the checkpointed matrix keeps the final model, and dev is only
+  reported.
 
 ## Retrieval relevance floor (Task 1.5)
 

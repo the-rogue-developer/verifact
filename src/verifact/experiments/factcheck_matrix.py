@@ -27,12 +27,16 @@ EVALUATIONS = {
     "fever_dev": (False, False), "hindi_test": (False, False),
     "xfact_test": (True, True), "xfact_ood": (True, True), "xfact_hindi": (True, True),
     "test_time": (True, True), "test_publisher": (True, True),
+    # Stage 3b only: test_time plus NEI pairs built from test_time articles, decided
+    # three-way, so NEI over-prediction on real fact-check pairs shows up too.
+    "test_time_3way": (False, False),
 }
 TWO_WAY = tuple(name for name, (two_way, _) in EVALUATIONS.items() if two_way)
 # The headline numbers: X-Fact 2-way quality, and how many X-Fact Hindi
 # (all REFUTES) claims are caught, the "Hindi means false" failure Stage 3 targets.
 PRIMARY = (("xfact_test", "macro_f1"), ("xfact_hindi", "refutes_recall"))
 XFACT = ("xfact_test", "xfact_ood", "xfact_hindi")
+ARM_NAMES = {"baseline": "Task 1.2 Hindi", "factcheck": "Stage 3", "control": "FEVER control"}
 
 
 def _read(path: Path) -> dict:
@@ -147,7 +151,7 @@ def matched_control(data: dict, seed: int, path: Path) -> Path:
 
 
 def evaluate(model: Path, target: Path, paths: dict, config: dict) -> dict:
-    hashes = {name: fingerprint_path(paths[name])["sha256"] for name in EVALUATIONS}
+    hashes = {name: fingerprint_path(paths[name])["sha256"] for name in EVALUATIONS if name in paths}
     identity = job_identity({"config": config, "datasets": hashes, "model": _snapshot(model)})
     if target.is_file():
         receipt = _read(target)
@@ -160,6 +164,8 @@ def evaluate(model: Path, target: Path, paths: dict, config: dict) -> dict:
         verifier = Verifier(model, batch_size=matrix["evaluation_batch_size"])
         scores = {}
         for name, (two_way, diagnostic) in EVALUATIONS.items():
+            if name not in hashes:
+                continue
             rows = read_jsonl(paths[name])
             run.dataset(name, str(paths[name]), rows)
             buckets = [row["overlap_bucket"] for row in rows] if all("overlap_bucket" in row for row in rows) else None
@@ -184,6 +190,8 @@ def evaluate(model: Path, target: Path, paths: dict, config: dict) -> dict:
                             continue
                         for metric in ("precision", "recall"):
                             scalars[f"{label}/{metric}"] = metrics["per_class"][label][metric]
+                        if label == NEI:  # for the 95% interval on the small Hindi test
+                            scalars[f"{NEI}/support"] = metrics["per_class"][NEI]["support"]
                 scalars["changed_evidence_rows"] = metrics["changed_evidence_rows"]
                 if two_way:
                     # A model that learnt "rumour-style claim -> REFUTES" over-predicts REFUTES.
@@ -212,7 +220,7 @@ def _mean(values):
     return statistics.mean(values) if values else None
 
 
-def xfact_section(results: dict, baselines: dict | None, check: dict) -> list[str]:
+def xfact_section(results: dict, baselines: dict | None, check: dict, names: dict | None = None) -> list[str]:
     """Per-label recall, REFUTES rates and shuffled evidence on X-Fact, and the "is the gain real?" check.
 
     Claims alone separate fact-check labels well (headline-style corrections
@@ -221,6 +229,7 @@ def xfact_section(results: dict, baselines: dict | None, check: dict) -> list[st
     things: REFUTES recall up, SUPPORTS recall not collapsing, and shuffled
     evidence scoring clearly worse than the real evidence.
     """
+    names = names or ARM_NAMES
     seeds = list(results.values())
 
     def model(arm, name, variant, metric):
@@ -255,7 +264,7 @@ def xfact_section(results: dict, baselines: dict | None, check: dict) -> list[st
                          f"{scores['recall'][REFUTES]:.4f} | {scores['predicted_refutes_rate']:.4f} | {real:.4f} | "
                          + ("same (ignores evidence)" if key == "claim_only" else
                             "n/a" if shuffled is None else f"{shuffled:.4f}") + " |")
-        for label, arm in (("Task 1.2 Hindi", "baseline"), ("Stage 3", "factcheck"), ("FEVER control", "control")):
+        for arm, label in names.items():
             refutes = model(arm, name, "original", "refutes_recall" if hindi else f"{REFUTES}/recall")
             supports = [] if hindi else model(arm, name, "original", f"{SUPPORTS}/recall")
             lines.append(f"| {label} | {cell(supports)} | {cell(refutes)} | "
@@ -266,8 +275,9 @@ def xfact_section(results: dict, baselines: dict | None, check: dict) -> list[st
 
     max_drop, min_shuffle = check["max_supports_recall_drop"], check["min_shuffle_macro_f1_drop"]
     lines += ["### Is the X-Fact gain real?", "",
-              f"Stage 3 vs Task 1.2 Hindi, paired by seed. PASS needs: REFUTES recall up; SUPPORTS recall down by "
-              f"at most {max_drop:.2f}; Stage 3 macro-F1 with shuffled evidence at least {min_shuffle:.2f} below "
+              f"{names['factcheck']} vs {names['baseline']}, paired by seed. PASS needs: REFUTES recall up; "
+              f"SUPPORTS recall down by at most {max_drop:.2f}; {names['factcheck']} macro-F1 with shuffled "
+              f"evidence at least {min_shuffle:.2f} below "
               "real evidence. X-Fact Hindi has no SUPPORTS and its shuffled evidence still comes from debunks, so "
               "its gain counts as real only if X-Fact test passes all three checks.", "",
               "| Check | " + " | ".join(name for name in XFACT if name in seeds[0]["baseline"]) + " |",
@@ -314,12 +324,132 @@ def xfact_section(results: dict, baselines: dict | None, check: dict) -> list[st
     return lines
 
 
-def render_report(results: dict, baselines: dict | None = None, check: dict | None = None) -> str:
+def success_section(results: dict, criteria: dict, names: dict) -> list[str]:
+    """The pre-registered Stage 3b success criteria, judged on the mean over seeds.
+
+    Regressions are paired by seed against the start checkpoint. Hindi-test
+    NEI recall is a soft check: with 142 NEI claims a single seed moves it by
+    0.007 per claim, so the table shows a 95% Wilson interval.
+    """
+    from .factcheck_spotcheck import wilson_interval
+
+    seeds = list(results.values())
+
+    def values(arm, name, metric):
+        return [scores[arm][name]["original"][metric] for scores in seeds]
+
+    def paired(name, metric):
+        return [a - b for a, b in zip(values("factcheck", name, metric), values("baseline", name, metric))]
+
+    nei = f"{NEI}/recall"
+    drop = criteria["max_regression"]
+    rows = []
+
+    def add(check, value_cells, passed, soft=False):
+        verdict = ("PASS" if passed else "FAIL") + (" (soft)" if soft else "")
+        rows.append(f"| {check} | " + " | ".join(value_cells) + f" | {verdict} |")
+        return passed
+
+    def cells(name, metric):
+        return [_describe(values(arm, name, metric)) for arm in ("baseline", "factcheck", "control")]
+
+    hard = []
+    for name, label in (("fever_dev", "FEVER dev"), ("hindi_test", "Hindi test")):
+        change = paired(name, "macro_f1")
+        hard.append(add(f"{label} macro-F1 ≥ start − {drop:.2f} (Δ {_describe(change)})", cells(name, "macro_f1"),
+                        _mean(change) >= -drop))
+    hard.append(add(f"FEVER dev NEI recall ≥ {criteria['fever_nei_recall']:.2f}", cells("fever_dev", nei),
+                    _mean(values("factcheck", "fever_dev", nei)) >= criteria["fever_nei_recall"]))
+    recall = _mean(values("factcheck", "hindi_test", nei))
+    support = int(seeds[0]["factcheck"]["hindi_test"]["original"][f"{NEI}/support"])
+    low, high = wilson_interval(round(recall * support), support)
+    add(f"Hindi test NEI recall ≥ {criteria['hindi_nei_recall']:.2f} (n = {support}, 95% CI {low:.3f}–{high:.3f})",
+        cells("hindi_test", nei), recall >= criteria["hindi_nei_recall"], soft=True)
+    for name, label in (("test_time", "test_time"), ("test_publisher", "NewsMeter holdout")):
+        hard.append(add(f"{label} macro-F1 ≥ {criteria['in_domain_macro_f1']:.2f}", cells(name, "macro_f1"),
+                        _mean(values("factcheck", name, "macro_f1")) >= criteria["in_domain_macro_f1"]))
+    for name, label in (("test_time", "test_time"), ("test_publisher", "NewsMeter holdout")):
+        gain = [a - b for a, b in zip(values("factcheck", name, "macro_f1"), values("control", name, "macro_f1"))]
+        hard.append(add(f"{label}: {names['factcheck']} beats control (Δ {_describe(gain)})",
+                        cells(name, "macro_f1"), _mean(gain) > 0))
+    lines = ["### Success criteria", "",
+             f"Fixed before the run. Mean over seeds; regressions are paired by seed against {names['baseline']}.",
+             "", f"| Criterion | {names['baseline']} | {names['factcheck']} | {names['control']} | Result |",
+             "|---|---:|---:|---:|---|", *rows, "",
+             f"Verdict: {names['factcheck']} " + ("meets" if all(hard) else "does NOT meet")
+             + " the success criteria (the soft Hindi NEI check is reported separately)."]
+    if "test_time_3way" in seeds[0]["factcheck"]:
+        lines += ["", "**test_time with NEI pairs, decided three-way** (does the model now call real "
+                      "fact-check evidence NEI?)", "",
+                  f"| Metric | {names['baseline']} | {names['factcheck']} | {names['control']} |", "|---|---:|---:|---:|"]
+        for metric in ("macro_f1", f"{NEI}/recall", f"{NEI}/precision", f"{SUPPORTS}/recall", f"{REFUTES}/recall"):
+            lines.append(f"| {metric} | " + " | ".join(cells("test_time_3way", metric)) + " |")
+    return lines
+
+
+def rehearsal_section(report: dict) -> list[str]:
+    """The training mix, overlap per label and the 3-way overlap-only baseline, from the build report."""
+    mix = report["mix"]
+    lines = ["", "### Training mix", "",
+             f"Rows per arm: {mix['total']} (fact-check {mix['parts']['factcheck']}, FEVER {mix['parts']['fever']}, "
+             f"Hindi {mix['parts']['hindi']}). Labels: {mix['labels']['factcheck']}. The control replaces the "
+             f"fact-check share with FEVER rows {mix['control_replacement']}.", "",
+             "| Label | n | Mean overlap | Deciles (10th…90th) |", "|---|---:|---:|---|"]
+    for label, values in report["overlap"]["mix"].items():
+        lines.append(f"| {label} | {values['n']} | {values['mean']:.3f} | "
+                     + " ".join(f"{value:.2f}" for value in values["deciles"]) + " |")
+    baseline = report["overlap_only_3way"]["mix"]
+    lines += ["", "3-way overlap-only baseline (trained on the Stage 3b mix):", "",
+              "| Set | Majority | Macro-F1 | NEI recall | NEI precision |", "|---|---:|---:|---:|---:|"]
+    for name, scores in baseline.items():
+        if isinstance(scores, dict) and "macro_f1" in scores:
+            lines.append(f"| {name} | {scores['majority_rate']:.3f} | {scores['macro_f1']:.3f} | "
+                         f"{scores['recall'].get(NEI, 0):.3f} | {scores['precision'].get(NEI, 0):.3f} |")
+    return lines
+
+
+def prepare_rehearsal(data: dict, rehearsal_dir: Path, target: Path) -> dict:
+    """Add the audited Stage 3b files to the Stage 3 inputs.
+
+    The mix is built locally (the NEI screen needs the independent NLI model)
+    and uploaded with a report of its hashes. Here every file is checked
+    against that report and the collection, and the leak and claim-overlap
+    audits run again before anything trains.
+    """
+    from .factcheck_rehearsal import ARM_FILES, audit_nei, load_rehearsal
+
+    report = _read(rehearsal_dir / "report.json")
+    if report["references_sha256"] != data["reference_hashes"]:
+        raise ValueError("The rehearsal mix was built from different reference files")
+    files = load_rehearsal(rehearsal_dir, report)
+    splits = {"train": data["train"], "dev": data["held_out"]["factcheck_dev"],
+              "test_time": data["held_out"]["test_time"], "test_publisher": data["held_out"]["test_publisher"]}
+    for name in ("train", "dev", "test_time"):
+        if report["collection_sha256"][name] != job_identity(sorted(row["id"] for row in splits[name])):
+            raise ValueError(f"The rehearsal mix was built from a different fact-check {name} split")
+    nei = {split: files[f"nei_{split}.jsonl"] for split in ("train", "dev", "test_time")}
+    external = {name: data["held_out"][name] for name in ("fever_dev", "hindi_test", "xfact_test", "xfact_ood")}
+    audit_nei(nei, splits, external)
+    held_out = {name: rows for name, rows in data["held_out"].items()}
+    for arm, name in ARM_FILES.items():
+        check_overlap(files[name], {**held_out, "combined_dev": files["dev.jsonl"]})
+    test_3way = [{key: value for key, value in row.items() if key != "overlap_bucket"}
+                 for row in data["held_out"]["test_time"]] + nei["test_time"]
+    paths = {**data["files"], "dev": rehearsal_dir / "dev.jsonl", "test_time_3way": target / "test_time_3way.jsonl"}
+    write_jsonl(test_3way, paths["test_time_3way"])
+    return {**data, "files": paths, "arm_files": {arm: rehearsal_dir / name for arm, name in ARM_FILES.items()},
+            "held_out": {**data["held_out"], "test_time_3way": test_3way}, "rehearsal_report": report}
+
+
+def render_report(results: dict, baselines: dict | None = None, check: dict | None = None,
+                  criteria: dict | None = None, names: dict | None = None, title: str = "Stage 3",
+                  rehearsal: dict | None = None) -> str:
+    names = names or ARM_NAMES
     completed = ", ".join(str(seed) for seed in results)
-    lines = ["## Stage 3 matched continuations", "", f"Completed seeds: {completed}.", "",
+    lines = [f"## {title} matched continuations", "", f"Completed seeds: {completed}.", "",
              "Values are mean ± sample standard deviation. Differences are paired by seed.", ""]
-    header = ["| Evaluation / variant / metric | Task 1.2 Hindi | Stage 3 | FEVER control | Δ vs Hindi | Δ vs control |",
-              "|---|---:|---:|---:|---:|---:|"]
+    header = [f"| Evaluation / variant / metric | {names['baseline']} | {names['factcheck']} | {names['control']} "
+              "| Δ vs start | Δ vs control |", "|---|---:|---:|---:|---:|---:|"]
 
     def row(name, variant, metric):
         values = [[scores[arm][name][variant][metric] for scores in results.values()] for arm in ARMS]
@@ -329,17 +459,24 @@ def render_report(results: dict, baselines: dict | None = None, check: dict | No
 
     if results:
         first = next(iter(results.values()))["baseline"]
-        lines += ["### Primary metrics", "", *header]
+        if criteria:  # Stage 3b judges regressions and NEI first; X-Fact is reported, not judged
+            lines += success_section(results, criteria, names)
+            if rehearsal:
+                lines += rehearsal_section(rehearsal)
+            lines += ["", "### X-Fact primary metrics (reported, not judged)", "", *header]
+        else:
+            lines += ["### Primary metrics", "", *header]
         lines += [row(name, "original", metric) for name, metric in PRIMARY if name in first]
         if check:
-            lines += xfact_section(results, baselines, check)
+            lines += xfact_section(results, baselines, check, names)
         if baselines:
             lines += ["", "### Gain over text-only baselines", "",
                       "Both baselines are trained on the fact-check train split. The claim-only model never sees "
                       "evidence; the overlap-only model sees only how many words claim and evidence share. "
                       "On X-Fact Hindi (all REFUTES) accuracy is REFUTES recall.", "",
-                      "| Evaluation / metric | Majority | Claim-only | Overlap-only | Task 1.2 Hindi | Stage 3 "
-                      "| Stage 3 − claim-only | Stage 3 − overlap-only |", "|---|---:|---:|---:|---:|---:|---:|---:|"]
+                      f"| Evaluation / metric | Majority | Claim-only | Overlap-only | {names['baseline']} | "
+                      f"{names['factcheck']} | {names['factcheck']} − claim-only | {names['factcheck']} − overlap-only |",
+                      "|---|---:|---:|---:|---:|---:|---:|---:|"]
             for name in TWO_WAY:
                 if name not in first or name not in baselines["claim_only"]:
                     continue
@@ -369,14 +506,20 @@ def run_matrix(config: dict, data: dict, seeds: list[int], publish: Callable[[],
     root, scratch = Path(matrix["root"]).resolve(), Path(matrix["scratch"]).resolve()
     config = {**config, "tracking": {**config["tracking"], "directory": str(root / "mlruns")},
               "commit": _git("rev-parse", "HEAD")}
-    run_root = root / "stage3"
+    stage = matrix.get("stage", "stage3")
+    title = matrix.get("title", "Stage 3")
+    names = {**ARM_NAMES, **matrix.get("arm_names", {})}
+    run_root = root / stage
     results = {}
     for seed in seeds:
         parent = Path(matrix["checkpoint_template"].format(seed=seed)).resolve()
         parent_sha = _snapshot(parent)
         job = run_root / f"seed-{seed}"
-        train_paths = {"factcheck": data["files"]["train"],
-                       "control": matched_control(data, seed, scratch / "control" / f"{seed}.jsonl")}
+        # Stage 3b brings both arms as audited files (one fixed mix for all seeds);
+        # Stage 3 samples its FEVER control per seed.
+        train_paths = dict(data["arm_files"]) if data.get("arm_files") else {
+            "factcheck": data["files"]["train"],
+            "control": matched_control(data, seed, scratch / "control" / f"{seed}.jsonl")}
         dev = data["files"]["dev"]
         models = {"baseline": parent}
         for arm, train_path in train_paths.items():
@@ -389,7 +532,7 @@ def run_matrix(config: dict, data: dict, seeds: list[int], publish: Callable[[],
                                      "references": data["reference_hashes"],
                                      "train": fingerprint_path(train_path)["sha256"],
                                      "dev": fingerprint_path(dev)["sha256"]})
-            print(f"Stage 3 / seed {seed} / {arm}", flush=True)
+            print(f"{title} / seed {seed} / {arm}", flush=True)
             receipt = train_job(settings, job / arm, identity, root, scratch, matrix, publish)
             if receipt is None:
                 return results
@@ -399,9 +542,11 @@ def run_matrix(config: dict, data: dict, seeds: list[int], publish: Callable[[],
         summary = run_root / "summary.json"
         if not summary.is_file() or len(_read(summary)["seeds"]) <= len(results):
             baselines = data.get("text_only_baselines")
-            (run_root / "RESULTS.md").write_text(render_report(results, baselines, matrix.get("gain_check")),
-                                                 encoding="utf-8")
-            write_metadata(summary, {"seeds": results, "text_only_baselines": baselines})
+            report = render_report(results, baselines, matrix.get("gain_check"), matrix.get("success_criteria"),
+                                   names, title, data.get("rehearsal_report"))
+            (run_root / "RESULTS.md").write_text(report, encoding="utf-8")
+            write_metadata(summary, {"seeds": results, "text_only_baselines": baselines,
+                                     "rehearsal_report": data.get("rehearsal_report")})
         if publish:
             publish()
     return results

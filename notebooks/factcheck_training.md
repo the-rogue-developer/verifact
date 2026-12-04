@@ -390,7 +390,8 @@ The build reuses the NLI score cache, so a rebuild needs no new scoring.
 
 ### Step 2: Kaggle
 
-Notebook: [`kaggle_factcheck_stage3b.ipynb`](kaggle_factcheck_stage3b.ipynb).
+Notebook: [`kaggle_factcheck_stage3b.ipynb`](kaggle_factcheck_stage3b.ipynb),
+pinned to `3a2b1ebfe4e00470c2acfb6bcf6230c160c376e6`.
 Inputs: `verifact-factcheck-stage3-inputs`, `verifact-factcheck-stage3b-inputs`
 (the build folder: the two arms, `dev.jsonl`, `nei_test_time.jsonl`, `report.json`) and `verifact-rolling-state`. Backups go to the private
 `verifact-factcheck-stage3b-state`. Settings as in Stage 3.

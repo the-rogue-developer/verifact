@@ -142,7 +142,13 @@ Work through the phases in order. Each task has **acceptance criteria**. A task 
 - Generate contrastive pairs: (a) evidence that repeats the claim verbatim and then debunks it, labelled REFUTES; (b) numeric perturbations (changed numbers, dates, units) with the correct label; (c) indirect-denial templates ("no such announcement", "the claim is baseless") labelled REFUTES.
 - Add an evaluation slice for each bias type in `eval/` (overlap-bias slice, numeric slice, denial slice).
 - Teach fact-check-style NEI without the low-overlap shortcut (same-topic, high-overlap unrelated passages). Stage 3b calls only ~10% of fact-check claim + unrelated-passage pairs NEI, and gives verdicts on 75% of the same-topic irrelevant KB passages that pass the relevance floor (see `RESULTS.md`).
-- ✅ The share of SUPPORTS predictions on X-Fact moves toward the gold rate (about 41.5%) without FEVER dev dropping more than 1 point.
+- ✅ Pre-registered, paired by seed against Stage 3b (X-Fact is reported but not judged, since its evidence failed the shuffle check in Task 1.3). Challenge sets are judged on English + Hindi combined, with Wilson 95% intervals; each language is reported separately but not judged.
+  1. The same-topic NEI and numbers/dates challenge sets improve over Stage 3b and over the matched control. The indirect-denial and repeat-then-debunk sets are no-regression guards: ≥ Stage 3b − 0.02 macro-F1 on all pairs and on the affirmative-correction pairs (Stage 3b already scores ~0.98 there).
+  2. The same-topic confident-verdict rate (gold NEI predicted SUPPORTS/REFUTES with p ≥ 0.6) is ≤ 0.40 on the same-topic set's NEI half, AND SUPPORTS/REFUTES recall on its own-evidence half is ≥ 0.90; ≤ 0.50 (soft) on the 52 kept-irrelevant KB pairs.
+  3. No blanket abstention: SUPPORTS/REFUTES recall on test_time stays within 0.05 of Stage 3b.
+  4. test_time and NewsMeter macro-F1 within 1.5 points of Stage 3b.
+  5. FEVER dev and Hindi test macro-F1 and NEI recall within 2 points of Stage 3b.
+- Follow-up (not in Task 1.4): hard indirect denials that the NLI screen misses (the 606 / 633 "no contradiction" windows in the denial / repeat-then-debunk screens, e.g. the "1 December" forward) need a hand-labelled set.
 
 **1.5 Retrieval relevance floor**
 - [x] Add the optional cross-encoder score floor, explicit abstention reason, and offline tests that check the verifier is skipped.

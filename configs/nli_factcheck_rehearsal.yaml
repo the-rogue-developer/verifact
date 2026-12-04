@@ -68,10 +68,14 @@ matrix:
                     "jhooth", "jhuth", "jhootha", "jhoothi", "galat", "sach", "sahi", "farzi", "farji", "bhramak"]
 rehearsal:
   seed: 2026              # one fixed mix for all three training seeds
+  # The fact-check slot is fact-check train (3,965) + 800 FEVER NEI rows. The 800
+  # NEI fact-check pairs first planned there were dropped on 2026-12-04: an
+  # overlap-only model found 91-97% of them ("low overlap -> NEI" shortcut).
   shares: {factcheck: 0.50, fever: 0.35, hindi: 0.15}
+  extra_fever_nei: 800    # shared by both arms; keeps NEI at ~25% of the mix
   fever_dev_rows: 1000    # held-out FEVER train rows in the combined dev set (FEVER dev stays a pure test)
   nei:
-    counts: {train: 800, dev: 300, test_time: 500}   # half random, half BM25
+    counts: {test_time: 500}    # evaluation only (test_time_3way); half random, half BM25
     bm25_ranks: [5, 20]         # ranks among passages from other articles
     bm25_slack: 40
     random_max_overlap: 0.2     # random half only; BM25 neighbours share words by design

@@ -4,22 +4,23 @@ Stage 3 continued the Task 1.2 models on 2-label data only (SUPPORTS and
 REFUTES), and they forgot NOT ENOUGH INFO: FEVER dev NEI recall fell from
 0.857 to 0.389. Stage 3b trains on a mix instead:
 
-- the fact-check train split, plus NEI fact-check pairs: a train claim with a
-  passage from a different, unrelated train article in the same language;
-- FEVER train rows with all three labels (rehearsal of the original task);
+- the fact-check train split (SUPPORTS and REFUTES);
+- FEVER train rows with all three labels (rehearsal of the original task),
+  with extra FEVER NEI rows so NEI is about a quarter of the mix;
 - Hindi stage-2 rows (rehearsal of the Task 1.2 Hindi skill).
 
 The matched control is the same mix with the fact-check share replaced by
 extra FEVER rows with the same labels, so the two arms differ only in where
 those rows come from.
 
-NEI pairs are built inside one split (claim and passage from the same split),
-so no dev or test article text can reach training. Half the passages are
-random; half are BM25 neighbours (ranks 5-20), which share words with the
-claim. With random passages only, every NEI pair would have near-zero overlap
-and "low overlap means NEI" would be a shortcut. An independent NLI model
-must call every pair neutral (>= 0.9), so a neighbour that happens to support
-or refute the claim is dropped.
+NEI fact-check pairs (a claim with a passage from a different, unrelated
+article of the same split; half random, half BM25 ranks 5-20; screened
+neutral >= 0.9 by an independent NLI model) were first planned for training
+too. They were dropped from training and dev on 2026-12-04: their overlap
+with the claim (mean 0.117) was far below SUPPORTS/REFUTES (0.737), and an
+overlap-only model found 91-97% of them, so they would teach "low overlap
+means NEI" and push low-overlap REFUTES towards NEI. They are still built
+for test_time (test_time_3way), reported but not a meaningful test.
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ from .training_data import check_overlap, claim_keys
 
 NEI_SOURCE = "google-factcheck-nei"
 ARM_FILES = {"factcheck": "train_factcheck.jsonl", "control": "train_control.jsonl"}
-NEI_SPLITS = ("train", "dev", "test_time")
+NEI_SPLITS = ("test_time",)  # NEI pairs are evaluation-only (see the module docstring)
 OUTPUT_FILES = (*ARM_FILES.values(), "dev.jsonl", *(f"nei_{split}.jsonl" for split in NEI_SPLITS))
 
 
@@ -240,13 +241,16 @@ def _take(pool: dict[str, list[dict]], counts: dict[str, int], used: set[str], w
     return taken
 
 
-def build_mix(factcheck_train: list[dict], nei_train: list[dict], fever_train: list[dict],
-              hindi_train: list[dict], held_out: dict[str, list[dict]], settings: dict) -> tuple[dict, dict]:
+def build_mix(factcheck_train: list[dict], fever_train: list[dict], hindi_train: list[dict],
+              held_out: dict[str, list[dict]], settings: dict) -> tuple[dict, dict]:
     """Both training arms and the FEVER slice of the combined dev set.
 
-    Shares are of the Stage 3b arm: the fact-check share (fact-check train +
-    NEI pairs) fixes the total. The FEVER share is label-balanced, so NEI and
-    REFUTES are rehearsed more than FEVER's own mix (50% SUPPORTS) would.
+    The fact-check slot (fact-check train + ``extra_fever_nei`` FEVER NEI rows,
+    which took the place of the dropped NEI fact-check pairs) is
+    ``shares["factcheck"]`` of the total, which fixes the total. The FEVER
+    share is label-balanced, so NEI and REFUTES are rehearsed more than
+    FEVER's own mix (50% SUPPORTS) would. The extra NEI rows are shared by
+    both arms, like the rest of the FEVER and Hindi rows.
     Hindi rows keep their natural mix; only Hindi-claim rows are used, since
     the English rows in the Hindi file are FEVER rows. The control replaces
     the fact-check share with unused FEVER rows of the same labels.
@@ -255,10 +259,11 @@ def build_mix(factcheck_train: list[dict], nei_train: list[dict], fever_train: l
     if abs(sum(shares.values()) - 1) > 1e-9:
         raise ValueError("Mix shares must sum to 1")
     rng = random.Random(settings["seed"])
-    factcheck = factcheck_train + nei_train
-    total = round(len(factcheck) / shares["factcheck"])
+    factcheck = list(factcheck_train)
+    extra = settings.get("extra_fever_nei", 0)
+    total = round((len(factcheck) + extra) / shares["factcheck"])
     n_fever = round(total * shares["fever"])
-    n_hindi = total - len(factcheck) - n_fever
+    n_hindi = total - len(factcheck) - extra - n_fever
     forbidden = {key for rows in held_out.values() for row in rows for key in claim_keys(row)}
     forbidden |= {key for row in factcheck for key in claim_keys(row)}
 
@@ -276,17 +281,19 @@ def build_mix(factcheck_train: list[dict], nei_train: list[dict], fever_train: l
     pool = {label: [row for row in fever if row["label"] == label] for label in NLI_LABELS}
     balanced = {label: n_fever // 3 + (index < n_fever % 3) for index, label in enumerate(NLI_LABELS)}
     fever_rows = _take(pool, balanced, used, "FEVER rehearsal share")
+    extra_nei = _take(pool, {NEI: extra}, used, "extra FEVER NEI rows") if extra else []
     replacement = _take(pool, dict(Counter(row["label"] for row in factcheck)), used, "control's FEVER rows")
     dev_counts = {label: settings["fever_dev_rows"] // 3 + (index < settings["fever_dev_rows"] % 3)
                   for index, label in enumerate(NLI_LABELS)}
     fever_dev = _take(pool, dev_counts, used, "FEVER dev slice")
 
-    shared = fever_rows + hindi_rows
+    shared = fever_rows + extra_nei + hindi_rows
     arms = {"factcheck": factcheck + shared, "control": replacement + shared}
     for name, rows in arms.items():
         random.Random(f"{settings['seed']}-{name}").shuffle(rows)
         check_overlap(rows, {**held_out, "fever_dev_slice": fever_dev})
-    stats = {"total": total, "parts": {"factcheck": len(factcheck), "fever": len(fever_rows), "hindi": len(hindi_rows)},
+    stats = {"total": total, "parts": {"factcheck": len(factcheck), "fever": len(fever_rows),
+                                       "fever_extra_nei": len(extra_nei), "hindi": len(hindi_rows)},
              "labels": {name: dict(Counter(row["label"] for row in rows)) for name, rows in arms.items()},
              "hindi_languages": dict(Counter(row["lang"] for row in hindi_rows)),
              "control_replacement": dict(Counter(row["label"] for row in replacement)),

@@ -80,21 +80,27 @@ def fever_rows(n):
 
 def test_mix_has_the_shares_and_the_control_matches_its_labels():
     factcheck = factcheck_rows("train", 30)
-    nei = [{**row, "id": f"nei-{index}", "label": NEI, "source": NEI_SOURCE}
-           for index, row in enumerate(factcheck_rows("neiclaims", 10))]
     fever = fever_rows(300)
     hindi = [{"id": f"fever-train-{index}-mt-hi", "claim": f"हिंदी दावा {index}", "orig_claim": f"fever claim {index}",
               "evidence": "page text", "label": (SUPPORTS, REFUTES, NEI)[index % 3], "lang": "hi", "source": "fever-mt"}
              for index in range(40)] + [{**fever[200], "id": "english-in-hindi-file"}]
     held_out = {"fever_dev": [{"claim": "fever claim 299"}]}
-    settings = {"seed": 3, "shares": {"factcheck": 0.5, "fever": 0.35, "hindi": 0.15}, "fever_dev_rows": 9}
-    mix, stats = build_mix(factcheck, nei, fever, hindi, held_out, settings)
-    assert stats["total"] == 80 and stats["parts"] == {"factcheck": 40, "fever": 28, "hindi": 12}
+    settings = {"seed": 3, "shares": {"factcheck": 0.5, "fever": 0.35, "hindi": 0.15}, "fever_dev_rows": 9,
+                "extra_fever_nei": 10}
+    mix, stats = build_mix(factcheck, fever, hindi, held_out, settings)
+    assert stats["total"] == 80
+    assert stats["parts"] == {"factcheck": 30, "fever": 28, "fever_extra_nei": 10, "hindi": 12}
     assert stats["labels"]["factcheck"] == stats["labels"]["control"]
-    assert stats["control_replacement"] == {SUPPORTS: 15, REFUTES: 15, NEI: 10}
+    assert stats["control_replacement"] == {SUPPORTS: 15, REFUTES: 15}  # no NEI in the fact-check share
     stage3b, control = mix["arms"]["factcheck"], mix["arms"]["control"]
-    assert sum(mix_part(row) == "factcheck" for row in stage3b) == 40
+    assert sum(mix_part(row) == "factcheck" for row in stage3b) == 30
+    assert not any(row["source"] == NEI_SOURCE for row in stage3b + control)
     assert not any(mix_part(row) == "factcheck" for row in control)
+    shared = lambda rows: sorted(row["id"] for row in rows if mix_part(row) != "factcheck")  # noqa: E731
+    replaced = {row["id"] for row in control} - {row["id"] for row in stage3b}
+    assert shared(stage3b) == sorted(set(shared(control)) - replaced), "arms differ outside the fact-check share"
+    assert stats["labels"]["factcheck"][NEI] == 10 + 28 // 3 + sum(row["label"] == NEI for row in stage3b
+                                                                    if mix_part(row) == "hindi")
     claims = {row["claim"] for row in stage3b + control}
     hindi_originals = {row["orig_claim"] for row in stage3b if mix_part(row) == "hindi"}
     assert not hindi_originals & claims, "a Hindi row's English original also appears as a FEVER row"
@@ -139,14 +145,13 @@ def test_success_criteria_pass_and_fail():
 def test_prepare_rehearsal_checks_hashes_and_builds_the_three_way_test(tmp_path):
     splits = {"train": factcheck_rows("train", 30), "dev": factcheck_rows("dev", 30),
               "test_time": factcheck_rows("test", 30), "test_publisher": factcheck_rows("pub", 10)}
-    nei = {split: build_nei_pairs(splits[split], split, 4, set(), FakeScorer(), SETTINGS, set(), 1)[0]
-           for split in ("train", "dev", "test_time")}
+    nei = {"test_time": build_nei_pairs(splits["test_time"], "test_time", 4, set(), FakeScorer(), SETTINGS,
+                                        set(), 1)[0]}
     target = tmp_path / "stage3b"
-    for split, rows in nei.items():
-        write_jsonl(rows, target / f"nei_{split}.jsonl")
-    write_jsonl(splits["train"] + nei["train"] + fever_rows(6), target / ARM_FILES["factcheck"])
+    write_jsonl(nei["test_time"], target / "nei_test_time.jsonl")
+    write_jsonl(splits["train"] + fever_rows(6), target / ARM_FILES["factcheck"])
     write_jsonl(fever_rows(40)[6:] + fever_rows(6), target / ARM_FILES["control"])
-    write_jsonl(splits["dev"] + nei["dev"], target / "dev.jsonl")
+    write_jsonl(splits["dev"], target / "dev.jsonl")
     report = {"references_sha256": {"fixture": "x"}, "files": write_report_hashes(target),
               "collection_sha256": {name: job_identity(sorted(row["id"] for row in splits[name]))
                                     for name in ("train", "dev", "test_time")}}

@@ -3,11 +3,13 @@
     python scripts/build_rehearsal_mix.py --config configs/nli_factcheck_rehearsal.yaml
 
 Writes to matrix.rehearsal_dir:
-- nei_{train,dev,test_time}.jsonl: NEI fact-check pairs (claim + unrelated
-  passage from the same split), screened by the independent NLI model;
+- nei_test_time.jsonl: NEI fact-check pairs (claim + unrelated passage from
+  the same split), screened by the independent NLI model. Evaluation only:
+  an overlap-only model finds most of them, so they are not used for
+  training or dev (decision of 2026-12-04, see RESULTS.md);
 - train_factcheck.jsonl / train_control.jsonl: the two training arms;
-- dev.jsonl: the combined dev set (fact-check dev + NEI dev + Hindi dev +
-  held-out FEVER train rows);
+- dev.jsonl: the combined dev set (fact-check dev + Hindi dev + held-out
+  FEVER train rows);
 - report.json: file hashes, the NEI leak audit, the mix, overlap per label
   and a 3-way overlap-only baseline. Kaggle re-checks the hashes and audits.
 
@@ -74,10 +76,9 @@ def main(argv: list[str] | None = None):
     audit = audit_nei(nei, splits, external)
 
     held_out = {**data["held_out"], "hindi_dev": hindi_dev}
-    mix, mix_stats = build_mix(data["train"], nei["train"], read_jsonl(refs["fever_train"]),
-                               read_jsonl(refs["hindi_train"]), held_out, settings)
+    mix, mix_stats = build_mix(data["train"], read_jsonl(refs["fever_train"]), read_jsonl(refs["hindi_train"]),
+                               held_out, settings)
     dev = ([{**row, "dev_part": "factcheck"} for row in splits["dev"]]
-           + [{**row, "dev_part": "factcheck_nei"} for row in nei["dev"]]
            + [{**row, "dev_part": "hindi"} for row in hindi_dev]
            + [{**row, "dev_part": "fever"} for row in mix["fever_dev"]])
 
@@ -89,27 +90,24 @@ def main(argv: list[str] | None = None):
     write_jsonl(dev, target / "dev.jsonl")
 
     stage3b = mix["arms"]["factcheck"]
-    factcheck_share = [row for row in stage3b if mix_part(row) == "factcheck"]
     test_time_3way = splits["test_time"] + nei["test_time"]
     overlap = {"mix": overlap_distribution(stage3b, stopwords),
                "by_part": {part: overlap_distribution([row for row in stage3b if mix_part(row) == part], stopwords)
                            for part in ("factcheck", "fever", "hindi")},
-               "nei_by_method": {method: overlap_distribution([row for row in nei["train"]
-                                                               if row["nei_method"] == method], stopwords)
-                                 for method in ("random", "bm25")},
+               "test_time_nei_by_method": {method: overlap_distribution(
+                   [row for row in nei["test_time"] if row["nei_method"] == method], stopwords)
+                   for method in ("random", "bm25")},
                "control": overlap_distribution(mix["arms"]["control"], stopwords)}
-    tests = {"combined_dev": dev, "test_time_3way": test_time_3way,
-             "test_time_nei": nei["test_time"], "factcheck_dev_3way": splits["dev"] + nei["dev"]}
-    baselines = {"mix": overlap_only_baseline_3way(stage3b, tests, stopwords),
-                 "factcheck_share": overlap_only_baseline_3way(factcheck_share, tests, stopwords)}
+    tests = {"combined_dev": dev, "test_time_3way": test_time_3way, "test_time_nei": nei["test_time"]}
+    baselines = {"mix": overlap_only_baseline_3way(stage3b, tests, stopwords)}
     report = {
         "config": {"rehearsal": settings, "config_file": args.config},
         "references_sha256": data["reference_hashes"],
         "collection_sha256": {name: job_identity(sorted(row["id"] for row in splits[name]))
-                              for name in NEI_SPLITS},
+                              for name in ("train", "dev", "test_time")},
         "nei": nei_stats, "nei_leak_audit": audit, "mix": mix_stats,
         "dev_parts": {part: sum(row["dev_part"] == part for row in dev)
-                      for part in ("factcheck", "factcheck_nei", "hindi", "fever")},
+                      for part in ("factcheck", "hindi", "fever")},
         "overlap": overlap, "overlap_only_3way": baselines,
         "files": write_report_hashes(target),
     }
@@ -117,7 +115,7 @@ def main(argv: list[str] | None = None):
     (target / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     summary = {key: report[key] for key in ("nei_leak_audit", "mix", "dev_parts")}
     print(json.dumps(summary, ensure_ascii=False, indent=1))
-    print(json.dumps({"overlap": overlap["mix"], "nei_by_method": overlap["nei_by_method"]}, indent=1))
+    print(json.dumps({"overlap": overlap["mix"], "by_part": overlap["by_part"]}, indent=1))
     for name, result in baselines.items():
         print(name, {test: {key: result[test][key] for key in ("majority_rate", "macro_f1")}
                      | {"nei_recall": result[test]["recall"].get(NEI), "nei_precision": result[test]["precision"].get(NEI)}

@@ -364,29 +364,35 @@ python scripts/build_rehearsal_mix.py --config configs/nli_factcheck_rehearsal.y
 ```
 
 It writes `data/processed/factchecks/stage3b/`:
-- **NEI fact-check pairs** (`nei_{train,dev,test_time}.jsonl`; 800 / 300 /
-  500): a claim with a passage from a different article of the same split and
-  language. Half are random passages (claim overlap < 0.2), half BM25
-  neighbours at ranks 5–20 among other articles (no overlap cap: they share
-  words by design, so NEI is not simply "low overlap"). The independent NLI
-  model must call every pair neutral ≥ 0.9.
-- **Leak audit:** claim and passage come from the same split; no NEI
-  passage occurs in another fact-check split; train NEI passages occur in no
-  evaluation set (X-Fact, FEVER dev, Hindi test and dev).
-- **Training arms:** `train_factcheck.jsonl` (fact-check + NEI ≈ 50%,
-  label-balanced FEVER ≈ 35%, Hindi-claim stage-2 rows ≈ 15%) and
-  `train_control.jsonl` (same FEVER and Hindi rows; the fact-check share
-  replaced by unused FEVER rows with the same labels).
-- **Combined dev** (`dev.jsonl`): fact-check dev + NEI dev + Hindi dev +
-  1,000 held-out FEVER train rows. FEVER dev stays an untouched test.
-- **`report.json`:** file hashes, the audit, the mix, overlap per label
-  (mean and deciles) and a 3-way overlap-only baseline.
+- **Training arms:**
+  - `train_factcheck.jsonl`: fact-check train 3,965, label-balanced FEVER
+    3,336, 800 extra FEVER NEI rows and 1,429 Hindi-claim stage-2 rows,
+    9,530 rows in all, 25% NEI;
+  - `train_control.jsonl`: the same FEVER and Hindi rows, with the
+    fact-check share replaced by unused FEVER rows with the same labels.
+- **Combined dev** (`dev.jsonl`): fact-check dev + Hindi dev + 1,000
+  held-out FEVER train rows. FEVER dev stays an untouched test.
+- **NEI fact-check pairs for test_time only** (`nei_test_time.jsonl`, 500):
+  - **How they are built:** a test_time claim with a passage from a
+    different test_time article in the same language. Half are random
+    (overlap < 0.2), half are BM25 neighbours at ranks 5–20, and the
+    independent NLI model must call each pair neutral ≥ 0.9.
+  - **Leak audit:** each claim and passage stays inside its split, and no
+    passage occurs in another split.
+  - **Why not in training:** pairs like these were planned for train and dev
+    too, but were dropped on 2026-12-04. An overlap-only model found 91–95%
+    of them (see RESULTS.md), so they would teach "low overlap → NEI". The
+    matrix reports them in `test_time_3way` with that caveat.
+- **`report.json`:** file hashes, the audit, the mix, overlap per label (mean
+  and deciles) and a 3-way overlap-only baseline.
+
+The build reuses the NLI score cache, so a rebuild needs no new scoring.
 
 ### Step 2: Kaggle
 
 Notebook: [`kaggle_factcheck_stage3b.ipynb`](kaggle_factcheck_stage3b.ipynb).
 Inputs: `verifact-factcheck-stage3-inputs`, `verifact-factcheck-stage3b-inputs`
-(the build folder) and `verifact-rolling-state`. Backups go to the private
+(the build folder: the two arms, `dev.jsonl`, `nei_test_time.jsonl`, `report.json`) and `verifact-rolling-state`. Backups go to the private
 `verifact-factcheck-stage3b-state`. Settings as in Stage 3.
 
 The matrix rechecks every rehearsal file against `report.json`, reruns the

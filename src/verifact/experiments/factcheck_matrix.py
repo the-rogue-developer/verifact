@@ -379,8 +379,10 @@ def success_section(results: dict, criteria: dict, names: dict) -> list[str]:
              f"Verdict: {names['factcheck']} " + ("meets" if all(hard) else "does NOT meet")
              + " the success criteria (the soft Hindi NEI check is reported separately)."]
     if "test_time_3way" in seeds[0]["factcheck"]:
-        lines += ["", "**test_time with NEI pairs, decided three-way** (does the model now call real "
-                      "fact-check evidence NEI?)", "",
+        lines += ["", "**test_time with NEI pairs, decided three-way** (reported, not judged). The NEI pairs "
+                      "share few words with their claims: an overlap-only baseline trained with such pairs found "
+                      "91–95% of them, so NEI recall here is not a meaningful test. NEI precision and the "
+                      "SUPPORTS/REFUTES recalls show whether the model calls real fact-check evidence NEI.", "",
                   f"| Metric | {names['baseline']} | {names['factcheck']} | {names['control']} |", "|---|---:|---:|---:|"]
         for metric in ("macro_f1", f"{NEI}/recall", f"{NEI}/precision", f"{SUPPORTS}/recall", f"{REFUTES}/recall"):
             lines.append(f"| {metric} | " + " | ".join(cells("test_time_3way", metric)) + " |")
@@ -391,8 +393,9 @@ def rehearsal_section(report: dict) -> list[str]:
     """The training mix, overlap per label and the 3-way overlap-only baseline, from the build report."""
     mix = report["mix"]
     lines = ["", "### Training mix", "",
-             f"Rows per arm: {mix['total']} (fact-check {mix['parts']['factcheck']}, FEVER {mix['parts']['fever']}, "
-             f"Hindi {mix['parts']['hindi']}). Labels: {mix['labels']['factcheck']}. The control replaces the "
+             f"Rows per arm: {mix['total']} (fact-check {mix['parts']['factcheck']}, FEVER {mix['parts']['fever']} "
+             f"+ {mix['parts'].get('fever_extra_nei', 0)} extra FEVER NEI, Hindi {mix['parts']['hindi']}). "
+             f"Labels: {mix['labels']['factcheck']}. The control replaces the "
              f"fact-check share with FEVER rows {mix['control_replacement']}.", "",
              "| Label | n | Mean overlap | Deciles (10th…90th) |", "|---|---:|---:|---|"]
     for label, values in report["overlap"]["mix"].items():
@@ -416,7 +419,7 @@ def prepare_rehearsal(data: dict, rehearsal_dir: Path, target: Path) -> dict:
     against that report and the collection, and the leak and claim-overlap
     audits run again before anything trains.
     """
-    from .factcheck_rehearsal import ARM_FILES, audit_nei, load_rehearsal
+    from .factcheck_rehearsal import ARM_FILES, NEI_SPLITS, audit_nei, load_rehearsal
 
     report = _read(rehearsal_dir / "report.json")
     if report["references_sha256"] != data["reference_hashes"]:
@@ -427,7 +430,7 @@ def prepare_rehearsal(data: dict, rehearsal_dir: Path, target: Path) -> dict:
     for name in ("train", "dev", "test_time"):
         if report["collection_sha256"][name] != job_identity(sorted(row["id"] for row in splits[name])):
             raise ValueError(f"The rehearsal mix was built from a different fact-check {name} split")
-    nei = {split: files[f"nei_{split}.jsonl"] for split in ("train", "dev", "test_time")}
+    nei = {split: files[f"nei_{split}.jsonl"] for split in NEI_SPLITS}
     external = {name: data["held_out"][name] for name in ("fever_dev", "hindi_test", "xfact_test", "xfact_ood")}
     audit_nei(nei, splits, external)
     held_out = {name: rows for name, rows in data["held_out"].items()}

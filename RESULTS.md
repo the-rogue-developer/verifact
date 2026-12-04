@@ -253,6 +253,64 @@ than the control: −0.024 macro-F1 on FEVER dev and −0.063 on the Hindi test.
   on it: the checkpointed matrix keeps the final model, and dev is only
   reported.
 
+### Stage 3b: rehearsal mix (built 2026-12-04, not yet run)
+
+Stage 3b repeats Stage 3 with a mix that keeps all three labels: same seeds,
+start checkpoints and evaluation. The mix is fixed for all seeds; there are
+9,530 rows per arm.
+
+| Part | Stage 3b arm | Matched control |
+|---|---:|---:|
+| Fact-check train (2,383 R / 1,582 S) | 3,965 | replaced by FEVER rows with the same labels |
+| FEVER train, label-balanced | 3,336 | same rows |
+| Extra FEVER NEI rows | 800 | same rows |
+| Hindi stage-2 rows (Hindi claims only) | 1,429 | same rows |
+| **Labels (both arms)** | 3,160 S / 3,980 R / 2,390 NEI (25.1%) | identical |
+
+The combined dev set (fact-check dev 1,605 + Hindi dev 199 + 1,000 held-out
+FEVER train rows) is only monitored; FEVER dev stays an untouched test.
+
+**Decision: no NEI fact-check pairs in training or dev.** The plan had
+800 NEI fact-check pairs (a train claim with a passage from a different,
+unrelated train article; half random, half BM25 ranks 5–20; independent NLI
+neutral ≥ 0.9). The leak audit was clean, but the pairs carried a lexical
+shortcut:
+
+| Fact-check share | n | Mean overlap | 20th / 50th / 80th percentile |
+|---|---:|---:|---|
+| SUPPORTS | 1,582 | 0.737 | 0.57 / 0.73 / 0.91 |
+| REFUTES | 2,383 | 0.737 | 0.57 / 0.73 / 0.90 |
+| NEI pairs, random half | 400 | 0.016 | 0.00 / 0.00 / 0.00 |
+| NEI pairs, BM25 half | 400 | 0.218 | 0.13 / 0.20 / 0.31 |
+
+- **The shortcut:** a 3-way overlap-only baseline (logistic regression on
+  overlap features) trained with these pairs found 95% of the NEI pairs in
+  fact-check dev and 91% in test_time. The model would have learnt
+  "low overlap → NEI", and low-overlap REFUTES would have drifted towards NEI.
+- **What replaced them:** the pairs were dropped from training and dev, and
+  800 extra FEVER NEI rows (mean overlap 0.548 for all FEVER NEI in the mix)
+  took their place. NEI stays at 25%, and the control differs only in the
+  fact-check share.
+- **What remains:** 500 NEI pairs built the same way from test_time articles
+  are still reported, as `test_time_3way`. Their NEI recall is not a
+  meaningful test, since an overlap-only baseline reaches 0.91–0.95 on such
+  pairs. NEI precision and the SUPPORTS/REFUTES recalls on that set are still
+  informative.
+
+The independent NLI model judged only ~34% of random unrelated passages as
+neutral ≥ 0.9 (24% of BM25 neighbours). It often called unrelated pairs
+contradictions. A likely cause is the verdict words in fact-check text, but
+this has not been tested.
+
+**Success criteria** (mean over seeds, fixed before the run):
+1. FEVER dev and Hindi test macro-F1 ≥ Task 1.2 − 0.02 (paired by seed).
+2. FEVER dev NEI recall ≥ 0.80.
+3. Hindi test NEI recall ≥ 0.70: soft, with a 95% Wilson interval (n = 142).
+4. test_time and NewsMeter macro-F1 ≥ 0.90.
+5. Stage 3b beats its control on test_time and NewsMeter.
+
+X-Fact is reported but not judged.
+
 ## Retrieval relevance floor (Task 1.5)
 
 Offline tests cover abstention with no NLI call, the score boundary, and the

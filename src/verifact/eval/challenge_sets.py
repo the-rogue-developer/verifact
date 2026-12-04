@@ -25,6 +25,7 @@ inside each set, grouped by pair.
 from __future__ import annotations
 
 import random
+import re
 from collections import Counter, defaultdict
 
 from ..data.debias_patterns import CueFinder, restates_then_debunks
@@ -52,6 +53,76 @@ def _quota(total: int) -> dict[str, int]:
 
 # ---------------------------------------------------------------- set 1: same-topic NEI
 
+# URL IDs are ASCII, so an explicit class is used (never \w, see the Hindi tokenising rule).
+_MEDIA_ID = re.compile(r"(?:x|twitter)\.com/[A-Za-z0-9_]+/status/(\d+)"
+                       r"|youtube\.com/(?:watch\?v=|shorts/)([A-Za-z0-9_-]{6,})|youtu\.be/([A-Za-z0-9_-]{6,})"
+                       r"|instagram\.com/(?:p|reel|reels)/([A-Za-z0-9_-]+)|facebook\.com/\S*?(\d{8,})", re.IGNORECASE)
+
+
+def media_ids(texts: list[str]) -> set[str]:
+    """Post and video IDs mentioned in an article's stored text (most embeds are not stored)."""
+    return {next(group for group in match.groups() if group) for text in texts for match in _MEDIA_ID.finditer(text)}
+
+
+def headline_variants(headline: str, title_support: dict) -> list[str]:
+    """The headline as published and with "Fact check:" and "falsely shared as …" removed."""
+    cleaned = re.sub(title_support["prefix"], "", headline.strip(), flags=re.IGNORECASE)
+    cleaned = re.sub(title_support["distribution_suffix"], "", cleaned, flags=re.IGNORECASE).strip(" :–—-")
+    return [text for text in dict.fromkeys([headline.strip(), cleaned]) if text]
+
+
+def article_meta(articles: list[dict], title_support: dict) -> dict[str, dict]:
+    """Per article: its headline variants and the post/video IDs its stored text mentions."""
+    return {article_key(row): {
+        "headlines": headline_variants(row.get("article_title") or row.get("title") or "", title_support),
+        "media": media_ids([row["claim"], row.get("article_title") or "", *row.get("conclusion_candidates", []),
+                            *(window["text"] for window in row.get("evidence_windows", []))])}
+        for row in articles}
+
+
+def recheck_same_topic(rows: list[dict], claims: dict[str, dict], meta: dict[str, dict], article_claims: dict[str, str],
+                       settings: dict, stopwords: set[str]) -> dict:
+    """How many existing same-topic NEI rows the same-story rule would remove, and why (no rebuild)."""
+    reasons = Counter()
+    removed = []
+    for row in rows:
+        if row["label"] != NEI:
+            continue
+        donor = {"article_claim": article_claims.get(row["donor_article"], ""), **meta.get(row["donor_article"], {})}
+        media = meta.get(row["claim_article"], {}).get("media", set())
+        reason = same_story(row["claim"], media, donor, settings, stopwords)
+        if reason:
+            reasons[reason] += 1
+            removed.append({"id": row["id"], "lang": row["lang_group"], "reason": reason})
+    nei = sum(row["label"] == NEI for row in rows)
+    return {"nei_rows": nei, "removed": len(removed), "removed_share": len(removed) / max(1, nei),
+            "by_reason": dict(reasons), "by_language": dict(Counter(item["lang"] for item in removed)),
+            "removed_ids": [item["id"] for item in removed]}
+
+
+def same_story(claim: str, claim_media: set[str], donor: dict, settings: dict, stopwords: set[str]) -> str | None:
+    """Why a donor article may check the same rumour as the claim, or None.
+
+    Its own claim, or its headline (the corrected title), is similar to the claim; or it shares a post or
+    video ID with the claim's article. A window from such an article can confirm or refute the claim, so
+    it is not NEI.
+    """
+    checks = settings.get("same_story_checks", ["article_claim"])
+    topics = _topic_words(claim, stopwords)
+    for kind, check, texts in (("similar_article_claim", "article_claim", [donor["article_claim"]]),
+                               ("similar_headline", "headline", donor.get("headlines", []))):
+        if check not in checks:
+            continue
+        for text in texts:
+            other = _topic_words(text, stopwords)
+            jaccard = len(topics & other) / len(topics | other) if topics | other else 0.0
+            if copy_similarity(text, claim) >= settings["max_claim_similarity"] or jaccard >= settings["max_topic_jaccard"]:
+                return kind
+    if "media_id" in checks and claim_media & donor.get("media", set()):
+        return "shared_media_id"
+    return None
+
+
 def donor_candidates(claim: dict, index, settings: dict, stopwords: set[str]) -> list[dict]:
     """Windows from other articles about the same topic, closest in overlap to the claim's own evidence.
 
@@ -68,10 +139,7 @@ def donor_candidates(claim: dict, index, settings: dict, stopwords: set[str]) ->
         donor = by_id[pid]
         if donor["article"] == own_article or donor["hash"] == own_hash:
             continue
-        other = _topic_words(donor["article_claim"], stopwords)
-        jaccard = len(topics & other) / len(topics | other) if topics | other else 0.0
-        if (copy_similarity(donor["article_claim"], claim["claim"]) >= settings["max_claim_similarity"]
-                or jaccard >= settings["max_topic_jaccard"]
+        if (same_story(claim["claim"], claim.get("media", set()), donor, settings, stopwords)
                 or len(topics & _topic_words(donor["text"], stopwords)) < settings["min_shared_topics"]):
             continue
         overlap = claim_overlap({"claim": claim["claim"], "evidence": donor["text"]}, stopwords)

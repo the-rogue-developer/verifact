@@ -518,6 +518,81 @@ them Hinglish). These passages are a verifier problem, not a retrieval one.
 They go to Task 1.4 (same-topic NEI) and Task 1.6 (per-language thresholds,
 calibration).
 
+## Debiasing challenge sets (Task 1.4, deferred; known limitations)
+
+Task 1.4 stopped after Step A on 2026-12-04, when model work was frozen for
+Phase 3 (deployment). No debiasing data was trained on and there is no Stage 4.
+The challenge sets and the "before" scores are recorded here because they show
+what the production verifier gets wrong.
+
+**Sets.** Built by `scripts/build_challenge_sets.py` (`configs/challenge_sets.yaml`).
+They use only test-period and NewsMeter articles, FEVER dev and the Hindi test
+set. The rows stay in git-ignored `data/processed/challenge/`, because they quote
+publisher text. Every set is paired, so a model that reads only the claim, or
+only the evidence, scores about 0.5. The leak audit found 0 overlaps with the
+Stage 3b mix, combined dev, fact-check train/dev, FEVER train or Hindi train.
+Build report: `results/challenge_sets/build_report.json`.
+
+| Set | Pairs (rows) | en / hi pairs | What a pair is |
+|---|---|---|---|
+| Same-topic NEI | 192 (384) | 125 / 67 | One claim with its own evidence (S or R) and with an unrelated window from another article on the same people/event (NEI), matched on word overlap |
+| Numbers/dates | 158 (316) | 125 / 33 | A SUPPORTS claim and a copy with one number changed (REFUTES); in 39 pairs the SUPPORTS row writes the same value differently |
+| Indirect denial | 95 (190) | 70 / 25 | Same window: original claim REFUTES, its corrected statement SUPPORTS (26 pairs with an affirmative correction) |
+| Repeat-then-debunk | 150 (300) | 90 / 60 | As for denial (58 affirmative pairs) |
+
+Shortcut baselines, as accuracy:
+- **Same-topic:** claim-only 0.48, word overlap 0.51.
+- **Numbers:**
+  - "contains a number" 0.55;
+  - digit-string match 0.87;
+  - value match 0.99 (by construction).
+- **Denial / repeat:**
+  - claim-only (trained on the Stage 3b mix) 0.68 / 0.69;
+  - negation-word rule 0.84 / 0.80, which falls to 0.50 on the affirmative pairs.
+
+**Before scores.** Stage 3b seed 2026 (production) and the Task 1.2 Hindi model,
+seed 2026. Raw numbers are in `results/challenge_sets/before.json`, with Wilson 95% intervals on en+hi.
+
+| Set | Metric | Stage 3b s2026 | Task 1.2 s2026 |
+|---|---|---|---|
+| Same-topic | macro-F1 (3-way) | 0.536 | 0.546 |
+| Same-topic | confident verdict on the NEI half (p ≥ 0.6) | **0.792** [0.729, 0.843] | 0.036 [0.018, 0.073] |
+| Same-topic | S/R recall on the own-evidence half | 0.932 [0.888, 0.960] | 0.328 [0.266, 0.397] |
+| Numbers | macro-F1 | 0.819 | 0.751 |
+| Numbers | accuracy on changed counts / changed years | 0.57 / 0.70 | 0.48 / 0.60 |
+| Denial | macro-F1 | 0.979 | 0.523 |
+| Repeat-then-debunk | macro-F1 | 0.983 | 0.529 |
+
+**Known limitations of the production verifier**
+1. **Same-topic passages get confident verdicts.**
+   - On the NEI half, Stage 3b gives a confident SUPPORTS or REFUTES on 79%
+     of passages that are about the right people or event but don't address
+     the claim (en 0.77, hi 0.84).
+   - The relevance floor doesn't help here, because these passages are
+     relevant to the topic.
+   - So in production, an UNVERIFIED claim can come out as TRUE or FALSE
+     when the knowledge base holds only a same-topic passage.
+   - The Task 1.2 model has the opposite problem: it abstains on almost
+     everything, including real evidence.
+2. **Changed numbers are often missed.**
+   - When a count is changed, the claim is called REFUTES only 57% of the time.
+   - For a changed year it is 70%.
+3. **Denial and repeat-then-debunk are fine on the easy cases.**
+   - Both score ~0.98, but the pairs only include windows that the NLI screen
+     already handles.
+   - The harder indirect denials (606/633 windows marked "no contradiction")
+     are not measured.
+
+**Caveats**
+- The 80-row spot check of sets 1, 3 and 4 was not completed before the freeze,
+  so label noise in the sets is unmeasured.
+- A stricter set-1 donor filter is in the code: `same_story_checks`, which
+  excludes donor articles with a similar headline or a shared media ID. It would
+  remove 15 of the 192 NEI rows (12 en, 3 hi), all through the headline check,
+  and about half of those look like real same-story duplicates. The recorded
+  sets and scores were built before this filter (the build report's config has
+  no `same_story_checks`). A rebuild would change them slightly.
+
 ## Analysis
 
 ### In-domain: the transformer verifier works

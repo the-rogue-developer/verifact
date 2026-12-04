@@ -24,6 +24,10 @@ challenge:
     min_shared_topics: 2             # claim topic words (names, places, events) found in the donor window
     max_claim_similarity: 0.5        # donor article's claim vs this claim: above this it may be a second check of the same rumour
     max_topic_jaccard: 0.5
+    # Donor articles that may check the same rumour are excluded: similar own claim, similar headline
+    # (the corrected title), or a shared post/video ID in the stored text. Changing this list makes
+    # --reuse same_topic refuse the old file.
+    same_story_checks: [article_claim, headline, media_id]
     overlap_tolerance: 0.15          # |overlap(NEI window) - overlap(own evidence)| per pair
     candidates_per_claim: 3          # closest-overlap windows sent to the NLI screen
     neutral_min: 0.90                # independent NLI neutral probability

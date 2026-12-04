@@ -166,3 +166,27 @@ def test_negation_tags_mark_pairs_whose_correction_is_negated():
     tagged = tag_negation(rows, ["not", "नहीं"])
     assert [row["correction_negated"] for row in tagged] == [True, True, False, False]
     assert {row["pair_id"] for row in affirmative_pairs(tagged)} == {"b"}
+
+
+def test_same_story_rule_catches_similar_headlines_and_shared_media_ids():
+    from verifact.eval.challenge_sets import headline_variants, media_ids, recheck_same_topic, same_story
+
+    title_support = load_config("configs/factcheck_data.yaml")["title_support"]
+    settings = {**CONFIG["same_topic"]}
+    claim = "Video shows flood in Patna railway station"
+    variants = headline_variants("Fact Check: Old video of flood in Patna railway station falsely shared as recent",
+                                 title_support)
+    assert variants[-1] == "Old video of flood in Patna railway station"
+    donor = {"article_claim": "Bridge collapsed in Bhagalpur", "headlines": variants, "media": set()}
+    assert same_story(claim, set(), donor, settings, set()) == "similar_headline"
+    assert same_story(claim, set(), {**donor, "headlines": ["Cricket match in Ranchi"]}, settings, set()) is None
+    assert media_ids(["see https://x.com/user_1/status/1234567890 and youtu.be/AbC_123-xy"]) == {"1234567890",
+                                                                                               "AbC_123-xy"}
+    shared = {**donor, "headlines": [], "media": {"1234567890"}}
+    assert same_story(claim, {"1234567890"}, shared, settings, set()) == "shared_media_id"
+    assert same_story(claim, {"1234567890"}, shared, {**settings, "same_story_checks": ["article_claim"]}, set()) is None
+    rows = [{"id": "p-nei", "label": NEI, "claim": claim, "lang_group": "en", "claim_article": "a", "donor_article": "b"},
+            {"id": "p-own", "label": SUPPORTS, "claim": claim, "lang_group": "en", "claim_article": "a"}]
+    report = recheck_same_topic(rows, {}, {"b": {"headlines": variants, "media": set()}}, {"b": "Other rumour"},
+                                settings, set())
+    assert report["removed"] == 1 and report["by_reason"] == {"similar_headline": 1}

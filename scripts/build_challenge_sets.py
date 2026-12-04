@@ -25,7 +25,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from verifact.config import load_config  # noqa: E402
-from verifact.eval.challenge_sets import (SETS, affirmative_pairs, balance, contrastive_pattern_pairs,  # noqa: E402
+from verifact.eval.challenge_sets import (SETS, affirmative_pairs, article_meta, balance,  # noqa: E402
+                                          contrastive_pattern_pairs,
                                           language_group, leak_audit, numeric_pairs, pattern_filters,
                                           same_topic_pairs, select_pattern_pairs, set_baselines, spotcheck_rows,
                                           tag_negation)
@@ -102,8 +103,9 @@ def main(argv: list[str] | None = None) -> dict:
     sets, stats = {}, {}
 
     # ---- set 1: same-topic NEI
-    claims = [{**row, "origin": name} for name in ("test_time", "test_publisher") for row in splits[name]
-              if clean(row)]
+    meta = article_meta(articles, collection["title_support"])
+    claims = [{**row, "origin": name, "media": meta.get(article_key(row), {}).get("media", set())}
+              for name in ("test_time", "test_publisher") for row in splits[name] if clean(row)]
     donors = []
     for row in articles:
         for index, window in enumerate(row["evidence_windows"]):
@@ -111,7 +113,7 @@ def main(argv: list[str] | None = None) -> dict:
             if digest not in forbidden_passages:
                 donors.append({"id": f"{row['id']}#w{index}", "text": window["text"], "category": window["category"],
                                "article": article_key(row), "article_claim": row["claim"], "hash": digest,
-                               "lang_group": language_group(window["text"])})
+                               "lang_group": language_group(window["text"]), **meta[article_key(row)]})
     if "same_topic" in reused:
         sets["same_topic"], stats["same_topic"] = reused["same_topic"]
     else:

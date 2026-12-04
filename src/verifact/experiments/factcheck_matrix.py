@@ -12,7 +12,7 @@ from typing import Callable
 from ..data.xfact import load_xfact
 from ..eval.evidence_diagnostics import score_evidence
 from ..io import read_jsonl, write_jsonl
-from ..labels import REFUTES, SUPPORTS
+from ..labels import NEI, REFUTES, SUPPORTS
 from ..models.classifier import Verifier
 from .checkpoints import job_identity
 from .factcheck_data import SPLITS, compare_article, label_counts, read_references
@@ -177,7 +177,11 @@ def evaluate(model: Path, target: Path, paths: dict, config: dict) -> dict:
                                "refutes_recall_drop": original_recall - refutes_recall}
                 else:
                     scalars = {metric: metrics[metric] for metric in ("accuracy", "macro_f1", "macro_f1_drop")}
-                    for label in (SUPPORTS, REFUTES):
+                    # NEI is reported wherever the gold set has it (FEVER dev, Hindi test):
+                    # 2-label continuation training can make a 3-label model forget it.
+                    for label in (SUPPORTS, REFUTES, NEI):
+                        if label == NEI and label not in metrics["confusion_matrix"]["labels"]:
+                            continue
                         for metric in ("precision", "recall"):
                             scalars[f"{label}/{metric}"] = metrics["per_class"][label][metric]
                 scalars["changed_evidence_rows"] = metrics["changed_evidence_rows"]

@@ -167,6 +167,91 @@ or the picture, rather than the facts the passage states. All 7 received
 high NLI entailment (0.96–1.00), which is why an entailment threshold
 cannot remove them.
 
+### Stage 3: continuing from the Task 1.2 Hindi models (2026-12-04)
+
+**Setup.** Kaggle T4, code at `820954b`, seeds 42, 13 and 2026. Each seed
+started from its own best Task 1.2 Hindi checkpoint and was trained in two
+arms:
+- **Stage 3:** the fact-check train split (3,965 rows, 2 labels).
+- **FEVER control:** FEVER rows with the same count, label mix and steps.
+
+Values are mean ± SD over seeds; differences are paired by seed. Raw report
+and metrics: `results/factcheck_stage3/`.
+
+**In-domain: a clear success.** The model uses the evidence here, not
+verdict words or word overlap.
+
+| Set | Claim-only | Task 1.2 Hindi | FEVER control | Stage 3 | Shuffled evidence | Verdict words masked |
+|---|---:|---:|---:|---:|---:|---:|
+| test_time macro-F1 | 0.778 | 0.636 | 0.683 | **0.947 ± 0.004** | 0.787 (−0.160) | 0.936 (−0.011) |
+| NewsMeter holdout macro-F1 | 0.683 | 0.585 | 0.639 | **0.926 ± 0.006** | 0.781 (−0.145) | 0.893 (−0.033) |
+
+**X-Fact: the gains fail the shuffle check.**
+
+| Metric | Claim-only | Task 1.2 Hindi | FEVER control | Stage 3 |
+|---|---:|---:|---:|---:|
+| X-Fact test macro-F1 | 0.441 | 0.358 | 0.355 | 0.391 ± 0.031 |
+| X-Fact OOD macro-F1 | 0.505 | 0.245 | 0.244 | 0.276 ± 0.028 |
+| X-Fact Hindi REFUTES recall | 0.745 | 0.027 | 0.034 | 0.148 ± 0.040 |
+| X-Fact test, predicted REFUTES rate (gold 0.585) | 0.799 | 0.079 | 0.073 | 0.095 |
+
+Stage 3 beats the control on all three sets. REFUTES recall rises and
+SUPPORTS recall does not fall. It fails the third check, though: shuffled
+evidence should score clearly worse, and it scores *better*.
+
+| Shuffled − real evidence | Task 1.2 Hindi | FEVER control | Stage 3 |
+|---|---:|---:|---:|
+| X-Fact test macro-F1 | +0.164 | +0.178 | +0.148 |
+| X-Fact OOD macro-F1 | +0.277 | +0.276 | +0.246 |
+| X-Fact Hindi REFUTES recall | +0.660 | +0.729 | +0.747 |
+
+**Verdict:** under the pre-registered rule, the X-Fact gains are not shown
+to be real.
+
+Shuffled evidence improves *every* model, including the two that never saw
+fact-check data. So this is a property of X-Fact's evidence, not of Stage 3:
+- 92% of X-Fact test pairs share most of their content words with their
+  snippet.
+- With real snippets, all models lean towards SUPPORTS.
+- An unrelated snippet pushes them towards REFUTES, the majority label.
+
+Our interpretation: for these models, X-Fact's snippet evidence carries no
+usable signal for the verdict. The claim-only baseline therefore dominates,
+and X-Fact cannot measure evidence-based verification. As before, X-Fact
+Hindi (all REFUTES) is not reported as an accuracy result.
+
+**Regression: the models forgot NOT ENOUGH INFO.**
+
+| Macro-F1 | Task 1.2 Hindi | FEVER control | Stage 3 | Δ Stage 3 vs Task 1.2 |
+|---|---:|---:|---:|---:|
+| FEVER dev | 0.898 | 0.747 | 0.723 ± 0.012 | −0.175 |
+| Hindi test (n = 399) | 0.826 | 0.658 | 0.596 ± 0.030 | −0.231 |
+
+The cause is NEI forgetting. Both arms train on 2 labels only, so the models
+stop predicting NOT ENOUGH INFO. These figures come from the logged
+confusion matrices (`results/factcheck_stage3/nei_recall.json`).
+
+| NEI recall (precision) | Task 1.2 Hindi | FEVER control | Stage 3 |
+|---|---:|---:|---:|
+| FEVER dev (3,848 NEI) | 0.857 (0.912) | 0.421 (0.999) | 0.389 (0.995) |
+| Hindi test (142 NEI) | 0.761 (0.853) | 0.272 (1.000) | 0.171 (1.000) |
+
+The pattern is the same in every seed:
+- SUPPORTS and REFUTES recall rise while their precision falls, because
+  NEI claims are now labelled SUPPORTS or REFUTES, mostly REFUTES.
+- The few NEI predictions that remain are almost always right.
+
+Most of the loss also happens in the FEVER control, so the cause is the
+2-label training, not the fact-check data. Stage 3 forgets somewhat more
+than the control: −0.024 macro-F1 on FEVER dev and −0.063 on the Hindi test.
+
+**Fixes after this run:**
+- NEI precision and recall are now part of the Stage 3 evaluation.
+- Checkpoint selection now scores dev macro-F1 over the labels present in
+  dev. It had averaged in an always-zero NEI F1, which is why
+  `training_metrics.json` shows ~0.63 dev macro-F1 for a model at ~0.95.
+  The ranking of checkpoints was unaffected.
+
 ## Retrieval relevance floor (Task 1.5)
 
 Offline tests cover abstention with no NLI call, the score boundary, and the

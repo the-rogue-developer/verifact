@@ -1,0 +1,201 @@
+{
+ "note": "From the logged confusion matrices (rows = gold). NEI recall/precision were not in the Stage 3 report.",
+ "sets": {
+  "fever_dev": {
+   "baseline": {
+    "seeds": {
+     "42": {
+      "gold_nei": 3848,
+      "predicted_nei": 3587,
+      "recall": 0.856029106029106,
+      "precision": 0.9183161416225258,
+      "nei_to_refutes": 267,
+      "nei_to_supports": 287
+     },
+     "13": {
+      "gold_nei": 3848,
+      "predicted_nei": 3594,
+      "recall": 0.8521309771309772,
+      "precision": 0.9123539232053423,
+      "nei_to_refutes": 293,
+      "nei_to_supports": 276
+     },
+     "2026": {
+      "gold_nei": 3848,
+      "predicted_nei": 3669,
+      "recall": 0.863045738045738,
+      "precision": 0.9051512673753066,
+      "nei_to_refutes": 257,
+      "nei_to_supports": 270
+     }
+    },
+    "recall_mean": 0.8570686070686071,
+    "recall_sd": 0.005531132186536553,
+    "precision_mean": 0.9119404440677249,
+    "precision_sd": 0.006592169766792089
+   },
+   "factcheck": {
+    "seeds": {
+     "42": {
+      "gold_nei": 3848,
+      "predicted_nei": 1613,
+      "recall": 0.4158004158004158,
+      "precision": 0.9919404835709857,
+      "nei_to_refutes": 1423,
+      "nei_to_supports": 825
+     },
+     "13": {
+      "gold_nei": 3848,
+      "predicted_nei": 1427,
+      "recall": 0.36876299376299376,
+      "precision": 0.9943938332165382,
+      "nei_to_refutes": 1606,
+      "nei_to_supports": 823
+     },
+     "2026": {
+      "gold_nei": 3848,
+      "predicted_nei": 1472,
+      "recall": 0.38175675675675674,
+      "precision": 0.9979619565217391,
+      "nei_to_refutes": 1467,
+      "nei_to_supports": 912
+     }
+    },
+    "recall_mean": 0.3887733887733888,
+    "recall_sd": 0.024291039739464816,
+    "precision_mean": 0.994765424436421,
+    "precision_sd": 0.0030278860860646992
+   },
+   "control": {
+    "seeds": {
+     "42": {
+      "gold_nei": 3848,
+      "predicted_nei": 1589,
+      "recall": 0.4126819126819127,
+      "precision": 0.9993706733794839,
+      "nei_to_refutes": 1610,
+      "nei_to_supports": 650
+     },
+     "13": {
+      "gold_nei": 3848,
+      "predicted_nei": 1591,
+      "recall": 0.4126819126819127,
+      "precision": 0.9981143934632307,
+      "nei_to_refutes": 1616,
+      "nei_to_supports": 644
+     },
+     "2026": {
+      "gold_nei": 3848,
+      "predicted_nei": 1689,
+      "recall": 0.4386694386694387,
+      "precision": 0.9994079336885732,
+      "nei_to_refutes": 1411,
+      "nei_to_supports": 749
+     }
+    },
+    "recall_mean": 0.42134442134442135,
+    "recall_sd": 0.015003905124470541,
+    "precision_mean": 0.9989643335104292,
+    "precision_sd": 0.0007363054023516775
+   }
+  },
+  "hindi_test": {
+   "baseline": {
+    "seeds": {
+     "42": {
+      "gold_nei": 142,
+      "predicted_nei": 125,
+      "recall": 0.7605633802816901,
+      "precision": 0.864,
+      "nei_to_refutes": 15,
+      "nei_to_supports": 19
+     },
+     "13": {
+      "gold_nei": 142,
+      "predicted_nei": 126,
+      "recall": 0.7605633802816901,
+      "precision": 0.8571428571428571,
+      "nei_to_refutes": 19,
+      "nei_to_supports": 15
+     },
+     "2026": {
+      "gold_nei": 142,
+      "predicted_nei": 129,
+      "recall": 0.7605633802816901,
+      "precision": 0.8372093023255814,
+      "nei_to_refutes": 20,
+      "nei_to_supports": 14
+     }
+    },
+    "recall_mean": 0.7605633802816901,
+    "recall_sd": 0.0,
+    "precision_mean": 0.8527840531561461,
+    "precision_sd": 0.013917066846733515
+   },
+   "factcheck": {
+    "seeds": {
+     "42": {
+      "gold_nei": 142,
+      "predicted_nei": 25,
+      "recall": 0.176056338028169,
+      "precision": 1.0,
+      "nei_to_refutes": 73,
+      "nei_to_supports": 44
+     },
+     "13": {
+      "gold_nei": 142,
+      "predicted_nei": 17,
+      "recall": 0.11971830985915492,
+      "precision": 1.0,
+      "nei_to_refutes": 75,
+      "nei_to_supports": 50
+     },
+     "2026": {
+      "gold_nei": 142,
+      "predicted_nei": 31,
+      "recall": 0.21830985915492956,
+      "precision": 1.0,
+      "nei_to_refutes": 45,
+      "nei_to_supports": 66
+     }
+    },
+    "recall_mean": 0.17136150234741782,
+    "recall_sd": 0.049463163158933045,
+    "precision_mean": 1.0,
+    "precision_sd": 0.0
+   },
+   "control": {
+    "seeds": {
+     "42": {
+      "gold_nei": 142,
+      "predicted_nei": 39,
+      "recall": 0.2746478873239437,
+      "precision": 1.0,
+      "nei_to_refutes": 72,
+      "nei_to_supports": 31
+     },
+     "13": {
+      "gold_nei": 142,
+      "predicted_nei": 31,
+      "recall": 0.21830985915492956,
+      "precision": 1.0,
+      "nei_to_refutes": 75,
+      "nei_to_supports": 36
+     },
+     "2026": {
+      "gold_nei": 142,
+      "predicted_nei": 46,
+      "recall": 0.323943661971831,
+      "precision": 1.0,
+      "nei_to_refutes": 58,
+      "nei_to_supports": 38
+     }
+    },
+    "recall_mean": 0.27230046948356806,
+    "recall_sd": 0.05285601055961364,
+    "precision_mean": 1.0,
+    "precision_sd": 0.0
+   }
+  }
+ }
+}

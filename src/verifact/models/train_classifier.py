@@ -143,10 +143,15 @@ def train(cfg: dict, *, run: ExperimentRun | None = None,
             loss = nn.functional.cross_entropy(outputs.logits, y, weight=w)
             return (loss, outputs) if return_outputs else loss
 
+    # Checkpoint selection scores macro-F1 over the labels the dev set actually
+    # contains. A 3-label model on a 2-label dev set would otherwise average in
+    # an always-zero NOT ENOUGH INFO F1 (Stage 3 reported 0.63 for a ~0.95 model).
+    dev_labels = present_labels(labels, dev_rows)
+
     def compute_metrics(eval_pred):
         logits, y = eval_pred
         pred = np.argmax(logits, axis=-1)
-        m = classification_metrics([labels[i] for i in y], [labels[i] for i in pred], labels)
+        m = classification_metrics([labels[i] for i in y], [labels[i] for i in pred], dev_labels)
         return {"accuracy": m["accuracy"], "macro_f1": m["macro_f1"]}
 
     use_cuda = torch.cuda.is_available()
@@ -249,4 +254,10 @@ def train(cfg: dict, *, run: ExperimentRun | None = None,
 def _evaluate_rows(trainer, rows, to_dataset, labels) -> dict:
     out = trainer.predict(to_dataset(rows))
     pred = np.argmax(out.predictions, axis=-1)
-    return classification_metrics([r["label"] for r in rows], [labels[i] for i in pred], labels)
+    return classification_metrics([r["label"] for r in rows], [labels[i] for i in pred], present_labels(labels, rows))
+
+
+def present_labels(labels: list[str], rows: list[dict]) -> list[str]:
+    """The model's labels that occur in ``rows``, in model order (all of them if none occur)."""
+    gold = {row["label"] for row in rows}
+    return [label for label in labels if label in gold] or list(labels)

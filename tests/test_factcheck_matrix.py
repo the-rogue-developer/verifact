@@ -9,7 +9,7 @@ from verifact.config import load_config
 from verifact.eval.evidence_diagnostics import score_evidence
 from verifact.experiments import factcheck_matrix
 from verifact.io import read_jsonl, write_jsonl
-from verifact.labels import REFUTES, SUPPORTS
+from verifact.labels import NEI, REFUTES, SUPPORTS
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -69,6 +69,8 @@ def test_matrix_trains_two_matched_arms_from_same_tiny_parent(tmp_path, tiny_nli
     hindi = [pair(1, REFUTES, "hindi", "hi", text="यह झूठा है।")]
     frames = {name: hindi if name == "xfact_hindi" else dev for name in factcheck_matrix.EVALUATIONS}
     frames["test_time"] = [{**row, "overlap_bucket": bucket} for row, bucket in zip(dev, ["low", "high"])]
+    for name in ("fever_dev", "hindi_test"):  # 3-way regression sets carry NEI
+        frames[name] = dev + [pair(3, NEI, name, text="The weather was pleasant.")]
     paths = {}
     for name, rows in {**frames, "train": train, "dev": dev}.items():
         path = tmp_path / "input" / f"{name}.jsonl"
@@ -97,6 +99,10 @@ def test_matrix_trains_two_matched_arms_from_same_tiny_parent(tmp_path, tiny_nli
     bucketed = results[42]["factcheck"]["test_time"]["original"]
     assert bucketed["overlap_low/n"] == 1 and bucketed["overlap_high/n"] == 1
     assert "overlap_low/n" not in results[42]["factcheck"]["test_publisher"]["original"]
+    for name in ("fever_dev", "hindi_test"):
+        assert {f"{NEI}/precision", f"{NEI}/recall"} <= set(results[42]["factcheck"][name]["original"])
+    assert f"{NEI}/recall" not in results[42]["factcheck"]["test_time"]["original"]
+    assert f"| fever_dev / original / {NEI}/recall |" in report
     assert factcheck_matrix.run_matrix(config, data, [42]) == results
 
 

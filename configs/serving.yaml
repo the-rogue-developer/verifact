@@ -1,0 +1,102 @@
+# Phase 3, M1: the FastAPI service (uvicorn verifact.api.app:app).
+# Secrets never live here. They come from environment variables (see .env.example):
+#   REDIS_URL, VERIFACT_API_KEY_HASHES, HF_TOKEN, HF_HOME.
+# Any key can be overridden with VERIFACT_SET="cache.enabled=false;api.cors_origins=[https://x.org]".
+
+serving:
+  pipeline_config: configs/pipeline.yaml
+
+  # Where the models, the corpus and the index come from. null = local paths (the laptop).
+  # On a server: a PRIVATE Hugging Face model repo at a pinned full commit hash, downloaded
+  # once into the Hub cache (HF_HOME, a persistent volume), so a restart doesn't re-download.
+  # Every relative path in pipeline.yaml and below is then resolved inside that snapshot.
+  bundle:
+    repo_id: null
+    revision: null
+  model_cache_dir: null          # null = HF_HOME (or ~/.cache/huggingface)
+
+  backend: auto                  # onnx | pytorch | auto (ONNX if its files load, else PyTorch, logged)
+  onnx:
+    # variant: fp32 | int8 (ONNX files) | pytorch (that model stays on PyTorch). Chosen per model by
+    # scripts/check_onnx_parity.py (results/serving/onnx_parity.json, "selection"), laptop 2026-12-05:
+    #   verifier fp32: int8 passes every gate but is only 3% faster (372 vs 360 ms per 3 pairs; PyTorch 443).
+    #   reranker pytorch: int8 fails the floor-flip gate (0.58% > 0.5%), and ONNX fp32 is slower than
+    #   PyTorch on 50 pairs of up to 512 tokens (5,610 vs 3,505 ms per claim).
+    verifier: {dir: artifacts/onnx/verifier, variant: fp32}
+    reranker: {dir: artifacts/onnx/reranker, variant: pytorch}
+
+  # CPU budget. Inference is CPU-bound, so at most max_concurrent_inference requests run at
+  # once. Each one gets `threads` threads (ONNX: its own session; PyTorch: torch.set_num_threads).
+  # null = vCPUs // max_concurrent_inference, so the running requests together use every core
+  # once and never oversubscribe it. In a container whose CPU quota is smaller than the host's
+  # CPU count, set threads explicitly: Python sees the host's CPUs, not the quota.
+  max_concurrent_inference: 2
+  threads: null
+  max_queue: 8                   # requests waiting beyond the running ones; more gets 503 + Retry-After
+  request_timeout_s: 30
+  exit_on_load_failure: true     # a server that can't load its models exits, so the container restarts
+
+  # Only these corpus sources may be served. The KB is Wikipedia (CC BY-SA) and demo text; the
+  # collected fact-check article text must never be published, so a corpus holding it won't start.
+  allowed_sources: [wikipedia, demo]
+  source_licences:
+    wikipedia: CC BY-SA 4.0
+    demo: VeriFact demo passage
+  require_relevance_floor: true  # refuse to start if retrieval.min_rerank_score is null
+
+api:
+  max_chars: 2000                # after cleaning; longer messages get 422
+  max_body_bytes: 16384          # raw request body; larger gets 413
+  cors_origins: []               # browser origins allowed to call the API (M5 adds the web app)
+  rate_limits:
+    enabled: true
+    anonymous: ["10/minute", "200/day"]       # per client IP
+    api_key: ["120/minute", "20000/day"]      # per key (X-API-Key); keys come from VERIFACT_API_KEY_HASHES
+  log_level: INFO
+
+cache:
+  enabled: true
+  ttl_s: 86400                   # 24 h; cached values hold the extracted claims, so keep it short
+  memory_entries: 1024           # in-process fallback when REDIS_URL is not set
+  redis_timeout_s: 0.5           # a slow or down Redis is treated as a miss, never as an error
+
+export:                          # scripts/export_onnx.py
+  out_dir: artifacts/onnx
+  opset: 17
+  # Tried in order; the manifest records why one failed. Only TorchScript for now: the newer
+  # dynamo exporter (torch.export) fails on both models under transformers 5.x / torch 2.15
+  # (tested 2026-12-05), while TorchScript exports match PyTorch within 5e-6 logits.
+  exporters: [torchscript]
+  # Which layers become int8 (dynamic quantisation). mDeBERTa's feed-forward layers carry large
+  # activation outliers: quantising every MatMul left only 31% of labels unchanged on 200 FEVER /
+  # Hindi pairs. reduce_range=True (7-bit weights, ONNX Runtime's documented fix for u8s8
+  # saturation on non-VNNI CPUs) on every layer still left only 55% (FEVER 75%, Hindi 35%;
+  # 200 pairs, seed 2026, Ryzen 7530U), so it is not a parity candidate: saturation is not
+  # the only cause. Embeddings and attention-output projections are safe (100% unchanged), so the
+  # verifier's int8 file quantises only those. The cross-encoder (MiniLM) quantises every weight MatMul.
+  verifier:
+    quantisation: {op_types: [Gather, MatMul], include: [embeddings, attention/output/dense]}
+  reranker:
+    quantisation: {op_types: [Gather, MatMul], include: null}
+
+parity:                          # scripts/check_onnx_parity.py; pre-registered gates (M1 plan)
+  output: results/serving/onnx_parity.json
+  seed: 2026
+  verifier_sets:
+    fever_dev: {path: data/processed/fever/dev.jsonl, rows: 1000}
+    hindi_test: {path: data/processed/hindi/translated_test.jsonl, rows: null}   # null = all
+    test_time: {path: data/processed/factchecks/full/test_time.jsonl, rows: 500}
+  latency_calls: 60               # timed calls per model at the production batch shape (median reported)
+  kb_pairs: data/relevance/kb_pairs_to_label.csv
+  claims_configs: [configs/relevance_claims.yaml, configs/relevance_factcheck_claims.yaml]
+  gates:
+    fp32_max_prob_diff: 1.0e-4
+    int8_label_agreement: 0.99
+    int8_macro_f1_drop: 0.005
+    int8_threshold_agreement: 0.99   # same side of pipeline.claim_threshold for S and R
+    reranker_spearman: 0.99
+    reranker_floor_flip_rate: 0.005
+    # int8 must also be clearly faster than fp32 ONNX, or fp32 is served: it is the trained model's
+    # exact probabilities, and memory is not a constraint on a 16 GB host. 15% was fixed before the
+    # run, as a margin that ordinary run-to-run timing noise should not cross.
+    int8_min_speedup: 0.15

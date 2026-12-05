@@ -1,0 +1,181 @@
+{
+ "config": "configs/serving.yaml",
+ "threads": 6,
+ "gates": {
+  "fp32_max_prob_diff": 0.0001,
+  "int8_label_agreement": 0.99,
+  "int8_macro_f1_drop": 0.005,
+  "int8_threshold_agreement": 0.99,
+  "reranker_spearman": 0.99,
+  "reranker_floor_flip_rate": 0.005,
+  "int8_min_speedup": 0.15
+ },
+ "verifier": {
+  "sets": {
+   "fever_dev": {
+    "n": 1000,
+    "labels_in_gold": [
+     "SUPPORTS",
+     "REFUTES",
+     "NOT ENOUGH INFO"
+    ],
+    "label_agreement": 0.998,
+    "threshold_agreement": 0.998,
+    "fp32_label_agreement": 1.0,
+    "macro_f1": {
+     "pytorch": 0.891108022634855,
+     "fp32": 0.891108022634855,
+     "int8": 0.8930882440754425
+    },
+    "macro_f1_drop_int8": -0.001980221440587515,
+    "max_prob_diff": {
+     "fp32": 2.703404208059812e-05,
+     "int8": 0.18729658923935955
+    },
+    "seconds_per_pair": {
+     "pytorch": 0.3036783107999945,
+     "fp32": 0.2898696834999719,
+     "int8": 0.2902368879000424
+    }
+   },
+   "hindi_test": {
+    "n": 399,
+    "labels_in_gold": [
+     "SUPPORTS",
+     "REFUTES",
+     "NOT ENOUGH INFO"
+    ],
+    "label_agreement": 0.9949874686716792,
+    "threshold_agreement": 0.9974937343358395,
+    "fp32_label_agreement": 1.0,
+    "macro_f1": {
+     "pytorch": 0.8217186439582459,
+     "fp32": 0.8217186439582459,
+     "int8": 0.8192289966405658
+    },
+    "macro_f1_drop_int8": 0.002489647317680088,
+    "max_prob_diff": {
+     "fp32": 1.7472636606286063e-05,
+     "int8": 0.29977175919803956
+    },
+    "seconds_per_pair": {
+     "pytorch": 0.2897445578947967,
+     "fp32": 0.2909408496239953,
+     "int8": 0.27354455012524675
+    }
+   },
+   "test_time": {
+    "n": 500,
+    "labels_in_gold": [
+     "SUPPORTS",
+     "REFUTES"
+    ],
+    "label_agreement": 0.996,
+    "threshold_agreement": 1.0,
+    "fp32_label_agreement": 1.0,
+    "macro_f1": {
+     "pytorch": 0.963857938718663,
+     "fp32": 0.963857938718663,
+     "int8": 0.9669802867383512
+    },
+    "macro_f1_drop_int8": -0.003122348019688248,
+    "max_prob_diff": {
+     "fp32": 3.1211946301068494e-05,
+     "int8": 0.13589252740613222
+    },
+    "seconds_per_pair": {
+     "pytorch": 0.24081204819993582,
+     "fp32": 0.2551075969999656,
+     "int8": 0.2458487115999451
+    }
+   }
+  },
+  "fp32": {
+   "n": 1899,
+   "max_prob_diff": 3.1211946301068494e-05
+  },
+  "int8": {
+   "label_agreement": 0.9968404423380727,
+   "threshold_agreement": 0.9984202211690363,
+   "worst_macro_f1_drop": 0.002489647317680088
+  },
+  "latency_ms": {
+   "pairs_per_call": 3,
+   "calls": 60,
+   "threads": 6,
+   "median": {
+    "pytorch": 442.7,
+    "fp32": 371.7,
+    "int8": 359.6
+   }
+  },
+  "gates": {
+   "fp32_max_prob_diff": true,
+   "int8_label_agreement": true,
+   "int8_macro_f1_drop": true,
+   "int8_threshold_agreement": true
+  }
+ },
+ "reranker": {
+  "n_pairs": 3590,
+  "kb_pairs": 290,
+  "claims": 66,
+  "variants": {
+   "fp32": {
+    "spearman": 0.9999999745830164,
+    "max_abs_diff": 1.9550323486328125e-05,
+    "floor_flip_rate": 0.0,
+    "floor_flips": 0,
+    "claims_with_changed_kept_evidence": 0
+   },
+   "int8": {
+    "spearman": 0.9967582232389068,
+    "max_abs_diff": 1.4830457819625735,
+    "floor_flip_rate": 0.00584958217270195,
+    "floor_flips": 21,
+    "claims_with_changed_kept_evidence": 8
+   }
+  },
+  "latency_ms": {
+   "pairs_per_call": 50,
+   "calls": 66,
+   "threads": 6,
+   "median": {
+    "pytorch": 3505.1,
+    "fp32": 5609.9,
+    "int8": 4489.0
+   }
+  },
+  "gates": {
+   "fp32_spearman": true,
+   "int8_spearman": true,
+   "fp32_floor_flip_rate": true,
+   "int8_floor_flip_rate": false
+  }
+ },
+ "selected": {
+  "verifier": "fp32",
+  "reranker": "pytorch"
+ },
+ "selection": {
+  "verifier": {
+   "variant": "fp32",
+   "reason": "int8 is only 3% faster than fp32 (needs >= 15%)",
+   "int8_speedup_vs_fp32": 0.0326
+  },
+  "reranker": {
+   "variant": "pytorch",
+   "reason": "an int8 gate fails; but ONNX fp32 (5610 ms) is not faster than PyTorch (3505 ms)",
+   "int8_speedup_vs_fp32": 0.1998
+  }
+ },
+ "end_to_end": {
+  "messages": 66,
+  "selected": {
+   "verifier": "fp32",
+   "reranker": "pytorch"
+  },
+  "verdict_changes": 0,
+  "claim_label_changes": 0
+ }
+}

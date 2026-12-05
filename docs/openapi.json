@@ -1,0 +1,556 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "VeriFact API",
+  "description": "Evidence-based checking of English, Hindi and Hinglish messages. Each claim is checked against retrieved Wikipedia evidence by a fine-tuned NLI verifier.",
+  "version": "0.1.0"
+ },
+ "paths": {
+  "/verify": {
+   "post": {
+    "summary": "Check a message",
+    "operationId": "verify_verify_post",
+    "parameters": [
+     {
+      "name": "x-api-key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Trusted clients only",
+       "title": "X-Api-Key"
+      },
+      "description": "Trusted clients only"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/VerifyRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/VerifyResponse"
+        }
+       }
+      }
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "500": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     },
+     "504": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Gateway Timeout"
+     }
+    }
+   }
+  },
+  "/health": {
+   "get": {
+    "summary": "Readiness",
+    "operationId": "health_health_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Health"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "Service Unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Health"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/version": {
+   "get": {
+    "summary": "Code and model versions",
+    "operationId": "version_version_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Version"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "ClaimResult": {
+    "properties": {
+     "claim": {
+      "type": "string",
+      "title": "Claim"
+     },
+     "label": {
+      "type": "string",
+      "title": "Label",
+      "description": "SUPPORTS, REFUTES or NOT ENOUGH INFO"
+     },
+     "confidence": {
+      "type": "number",
+      "title": "Confidence"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     },
+     "best_evidence_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Best Evidence Id"
+     },
+     "evidence": {
+      "items": {
+       "$ref": "#/components/schemas/Evidence"
+      },
+      "type": "array",
+      "title": "Evidence"
+     },
+     "retrieved": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/Evidence"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Retrieved"
+     }
+    },
+    "type": "object",
+    "required": [
+     "claim",
+     "label",
+     "confidence",
+     "evidence"
+    ],
+    "title": "ClaimResult"
+   },
+   "ErrorBody": {
+    "properties": {
+     "detail": {
+      "type": "string",
+      "title": "Detail"
+     },
+     "request_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Request Id"
+     }
+    },
+    "type": "object",
+    "required": [
+     "detail"
+    ],
+    "title": "ErrorBody"
+   },
+   "Evidence": {
+    "properties": {
+     "passage_id": {
+      "type": "string",
+      "title": "Passage Id"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "text": {
+      "type": "string",
+      "title": "Text"
+     },
+     "url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Url"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source"
+     },
+     "licence": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Licence"
+     },
+     "language": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Language"
+     },
+     "rerank_score": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rerank Score",
+      "description": "Cross-encoder score; the relevance floor applies to it."
+     },
+     "probabilities": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "number"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Probabilities",
+      "description": "Verifier probabilities for this passage."
+     }
+    },
+    "type": "object",
+    "required": [
+     "passage_id",
+     "text"
+    ],
+    "title": "Evidence"
+   },
+   "Health": {
+    "properties": {
+     "status": {
+      "type": "string",
+      "title": "Status",
+      "description": "ok, loading or failed"
+     },
+     "cache": {
+      "type": "string",
+      "title": "Cache"
+     },
+     "cache_reachable": {
+      "type": "boolean",
+      "title": "Cache Reachable"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     }
+    },
+    "type": "object",
+    "required": [
+     "status",
+     "cache",
+     "cache_reachable"
+    ],
+    "title": "Health"
+   },
+   "ModelInfo": {
+    "properties": {
+     "verifier_sha256": {
+      "type": "string",
+      "title": "Verifier Sha256"
+     },
+     "verifier_backend": {
+      "type": "string",
+      "title": "Verifier Backend"
+     },
+     "reranker": {
+      "type": "string",
+      "title": "Reranker"
+     },
+     "reranker_backend": {
+      "type": "string",
+      "title": "Reranker Backend"
+     },
+     "dense_model": {
+      "type": "string",
+      "title": "Dense Model"
+     }
+    },
+    "type": "object",
+    "required": [
+     "verifier_sha256",
+     "verifier_backend",
+     "reranker",
+     "reranker_backend",
+     "dense_model"
+    ],
+    "title": "ModelInfo"
+   },
+   "VerifyRequest": {
+    "properties": {
+     "text": {
+      "type": "string",
+      "maxLength": 10000,
+      "minLength": 1,
+      "title": "Text",
+      "description": "The message to check (English, Hindi or Hinglish). At most api.max_chars characters after cleaning (2,000 by default).",
+      "examples": [
+       "Ranchi is the capital of Bihar."
+      ]
+     },
+     "include_retrieved": {
+      "type": "boolean",
+      "title": "Include Retrieved",
+      "description": "Also return every passage retrieved before the relevance floor, for debugging.",
+      "default": false
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "text"
+    ],
+    "title": "VerifyRequest"
+   },
+   "VerifyResponse": {
+    "properties": {
+     "request_id": {
+      "type": "string",
+      "title": "Request Id"
+     },
+     "verdict": {
+      "type": "string",
+      "title": "Verdict",
+      "description": "TRUE, FALSE, PARTLY VERIFIED or UNVERIFIED"
+     },
+     "confidence": {
+      "type": "number",
+      "title": "Confidence"
+     },
+     "language": {
+      "type": "string",
+      "title": "Language"
+     },
+     "note": {
+      "type": "string",
+      "title": "Note",
+      "default": ""
+     },
+     "claims": {
+      "items": {
+       "$ref": "#/components/schemas/ClaimResult"
+      },
+      "type": "array",
+      "title": "Claims"
+     },
+     "model": {
+      "$ref": "#/components/schemas/ModelInfo"
+     },
+     "cached": {
+      "type": "boolean",
+      "title": "Cached"
+     },
+     "latency_ms": {
+      "type": "number",
+      "title": "Latency Ms"
+     }
+    },
+    "type": "object",
+    "required": [
+     "request_id",
+     "verdict",
+     "confidence",
+     "language",
+     "claims",
+     "model",
+     "cached",
+     "latency_ms"
+    ],
+    "title": "VerifyResponse"
+   },
+   "Version": {
+    "properties": {
+     "app_version": {
+      "type": "string",
+      "title": "App Version"
+     },
+     "git_sha": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Git Sha"
+     },
+     "model": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Model"
+     },
+     "started_at": {
+      "type": "string",
+      "title": "Started At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "app_version",
+     "git_sha",
+     "model",
+     "started_at"
+    ],
+    "title": "Version"
+   }
+  }
+ }
+}

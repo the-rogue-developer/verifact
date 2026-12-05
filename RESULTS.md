@@ -593,6 +593,85 @@ seed 2026. Raw numbers are in `results/challenge_sets/before.json`, with Wilson 
   sets and scores were built before this filter (the build report's config has
   no `same_story_checks`). A rebuild would change them slightly.
 
+## Serving: ONNX parity and latency (Task 3.1, M1)
+
+Run on 2026-12-05 on the development laptop: Ryzen 5 7530U (AVX2, no VNNI), 12 vCPUs,
+2 inference workers × 6 threads. Files: `results/serving/onnx_parity.json`,
+`results/serving/loadtest_laptop.json`. Config: `configs/serving.yaml`.
+
+### ONNX parity (pre-registered gates)
+The gates were fixed in the M1 plan before any run. Each model is served as int8 only if all its
+int8 gates pass **and** int8 is at least 15% faster than fp32; otherwise fp32. The chosen ONNX
+file must also beat PyTorch, or the model stays on PyTorch. Macro-F1 averages only over the
+labels present in each set (test_time has no NOT ENOUGH INFO rows).
+
+**Verifier** (mDeBERTa-v3, Stage 3b seed 2026): every gate passes.
+
+| Set | n | fp32 vs PyTorch: max prob diff / same label | int8 vs PyTorch: same label / same side of 0.6 | Macro-F1 PyTorch / fp32 / int8 |
+|---|---|---|---|---|
+| FEVER dev | 1,000 | 2.7e-5 / 100% | 99.8% / 99.8% | 0.891 / 0.891 / 0.893 |
+| Hindi test | 399 | 1.7e-5 / 100% | 99.5% / 99.7% | 0.822 / 0.822 / 0.819 |
+| test_time | 500 | 3.1e-5 / 100% | 99.6% / 100% | 0.964 / 0.964 / 0.967 |
+
+Latency at the production shape (3 pairs per call, median of 60 calls): PyTorch 443 ms,
+ONNX fp32 372 ms, ONNX int8 360 ms. int8 is only 3% faster than fp32, so **fp32 is served**.
+
+**Re-ranker** (mmarco-mMiniLMv2 cross-encoder): 290 labelled KB pairs plus the fused top-50
+candidates of the 66 relevance claims (3,590 pairs).
+
+| vs PyTorch | Spearman | Max score diff | Floor-decision flips | Claims whose kept evidence changes | ms per claim (50 pairs) |
+|---|---|---|---|---|---|
+| PyTorch | | | | | 3,505 |
+| ONNX fp32 | 1.0000 | 2e-5 | 0 | 0 / 66 | 5,610 |
+| ONNX int8 | 0.9968 | 1.48 | 21 (0.58%, gate ≤ 0.5%) | 8 / 66 | 4,489 |
+
+int8 fails the floor-flip gate, and ONNX fp32 is slower than PyTorch, so the **re-ranker stays on
+PyTorch**.
+
+**End to end** (ONNX fp32 verifier + PyTorch re-ranker vs all-PyTorch, 66 relevance messages):
+0 verdict changes, 0 claim-label changes.
+
+**Findings worth knowing:**
+- **Full-model dynamic int8 is unusable for this verifier.** Quantising every weight MatMul left
+  31% of labels unchanged. With `reduce_range=True` (7-bit weights, ONNX Runtime's fix for u8s8
+  saturation on non-VNNI CPUs) it was still only 55% (FEVER 75%, Hindi 35%; 200 pairs). The int8
+  file therefore quantises only the embeddings and the attention-output projections.
+- **Dynamic int8 scores depend on the batch.** The activation scale is set per batch, so changing
+  only the batch grouping (sorting by length) moved the re-ranker's floor flips from 16 (0.45%,
+  passing) to 21 (0.58%, failing). fp32 is unaffected.
+- **ONNX is slower than PyTorch for the cross-encoder on long inputs.** Batching by length gained
+  only ~4%. ONNX Runtime's transformer optimiser found no attention pattern to fuse in the
+  TorchScript graph. PyTorch's fused (SDPA) attention is the likely reason, but this is not verified.
+- Every number here is from one AVX2 CPU. int8 behaviour depends on the instruction set, so parity
+  must be re-run on the deployment host (M3).
+
+### Latency (Locust, 66 relevance messages, constant(0) wait)
+
+| Backend | Mode | Users | p50 | p95 | Requests/s | Failures |
+|---|---|---|---|---|---|---|
+| ONNX verifier + PyTorch re-ranker (served) | uncached | 2 | 7.5 s | 9.2 s | 0.26 | 0 |
+| | | 4 | 15.0 s | 16.0 s | 0.27 | 0 |
+| | | 8 | 30 s | 30 s | 0.26 | 7 / 23 (504) |
+| | cached | 2 / 4 / 8 | 3 / 6 / 13 ms | 5 / 8 / 16 ms | ~600 | 0 |
+| All PyTorch | uncached | 2 | 8.7 s | 10.0 s | 0.23 | 0 |
+| | | 4 | 17.0 s | 22.8 s | 0.22 | 0 |
+| | | 8 | load shed | | | 15 × 504, 1,038 × 503 |
+| | cached | 2 / 4 / 8 | 3 / 6 / 12 ms | 4 / 8 / 16 ms | ~610 | 0 |
+
+- **Restated target.** The M1 plan's 3.0 s uncached target was not met. Meeting it would mean
+  changing the frozen pipeline, so the target is restated:
+  - uncached **~7.5 s p50 / 9.2 s p95 at 2 concurrent requests** on a 12-vCPU laptop;
+  - cached **≤ 16 ms p95**;
+  - both to be re-measured on the deployment host in M3. The free hosts under consideration have
+    2–4 vCPUs, so uncached latency there will likely be much worse.
+- **Throughput.** It stays at ~0.26 requests/s from 2 users up, so the CPU is already saturated at
+  2 concurrent requests, and more users only queue. The re-ranker dominates: 50 candidates of up
+  to 512 tokens per claim take ~3.5 s.
+- **Overload.** In the all-PyTorch 8-user run, timed-out requests kept running and held their slots,
+  and the zero-wait Locust users filled the queue, which caused the instant 503s. Since then,
+  timed-out requests stop at the next stage boundary (see `docs/serving.md`).
+- **Log privacy on the real server:** 0 of the 66 messages appear in ~109,000 log lines.
+
 ## Analysis
 
 ### In-domain: the transformer verifier works

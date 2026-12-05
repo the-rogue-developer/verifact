@@ -1,0 +1,10 @@
+# Phase 3 serving (FastAPI + ONNX Runtime). Installed on top of requirements.txt:
+#   pip install -r requirements.txt -r requirements-serving.txt
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pydantic>=2.6
+redis>=5.0
+limits>=3.10           # rate limiting (the engine behind slowapi), memory or Redis storage
+onnx>=1.16
+onnxruntime>=1.18
+httpx                  # fastapi.testclient in the tests

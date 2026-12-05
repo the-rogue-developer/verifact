@@ -234,6 +234,15 @@ Phase 3 goes ahead without Phase 2. Where Phase 3 mentions a Phase 2 component (
 
 **3.6 Hosting**
 - Start: Hugging Face Spaces, Render or a single cloud VM (student credits).
+  M3 (in progress): one Azure for Students VM (B2als_v2: 2 vCPU, 4 GB), Caddy + DuckDNS, SSH only over
+  Tailscale, deploy on merge with health-gated rollback; see `docs/deploy.md`. HF Docker Spaces were
+  ruled out: they now need a paid plan.
+  - [x] Production compose, Caddyfile, `deploy.sh` (rollback), deploy workflow, `run_loadtest.py --url`
+  - [ ] Server set up and first deploy
+  - [ ] ONNX parity (FEVER dev + Hindi test only) and latency re-measured on the host; `RESULTS.md`
+  - [ ] Follow-up: share one ONNX session between inference slots (ONNX Runtime allows concurrent
+    runs), so 2 concurrent requests fit in ~3.3 GB instead of ~4.5 GB; then revisit
+    `max_concurrent_inference` on the host.
 - Scale: Kubernetes (GKE/EKS) with autoscaling, a managed Postgres and a managed vector DB.
 - ✅ Infrastructure written as code (Terraform or Helm charts) once on Kubernetes.
 

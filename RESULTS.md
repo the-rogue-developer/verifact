@@ -820,6 +820,31 @@ evidence passages and their order were identical to amd64. The largest probabili
 timings (model loading 265 s, 13–16 min per message) say nothing about real ARM hosts. CI builds
 and smoke-tests the image on native arm64 runners.
 
+## Deployment host (Task 3.6, M3; in progress)
+
+Host: an Azure for Students VM, Standard_B2als_v2 (2 AMD vCPUs, 4 GB), Ubuntu 24.04. Measurements
+follow once it is set up (`docs/deploy.md`, Part 3).
+
+- **Memory sets the serving settings.** Measured in Docker on the laptop on 2026-12-06:
+  - With `max_concurrent_inference: 2` the API holds **4.47 GB** (RSS) idle and peaks at about
+    5.0 GiB under 2 requests. Each inference slot loads its own copy of the 1.1 GB ONNX verifier.
+  - With one slot it holds **3.26 GB**, including a request.
+  - So the host runs **1 slot × 2 threads**, `max_queue: 2` (3 requests × ~8 s stay inside the
+    30 s timeout), and **3/minute** for anonymous clients (the host serves ~8 uncached requests a
+    minute in total).
+  - These settings were checked against the local stack with `run_loadtest.py --url`: 6.0 s p50 for 1
+    user, 13.3 s for 2 (one slot, so the second waits), 8 ms cached, and the 4th anonymous request in a
+    minute got 429.
+  - Sharing one ONNX session between slots is a ROADMAP follow-up.
+- **Parity on the host uses FEVER dev and the Hindi test only.**
+  - The laptop's parity report also has `test_time` (500 rows of collected fact-check claims and
+    article text). That set is **not** run on the server: fact-check article text (`test_time`,
+    NewsMeter, the challenge sets) is never copied to the VM, not even temporarily.
+  - `check_onnx_parity.py --sets fever_dev hindi_test` reads only those two sets, and `deploy/parity.sh`
+    refuses to run if any other file is in its data folder.
+  - So the host report's gates cover two sets, not three. Compare it with the laptop's numbers for
+    the same two sets.
+
 ## Analysis
 
 ### In-domain: the transformer verifier works

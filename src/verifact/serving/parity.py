@@ -77,3 +77,16 @@ def select_variant(int8_gates: dict[str, bool], fp32_ok: bool, latency_ms: dict[
                   f"PyTorch ({torch_ms:.0f} ms)")
         choice = "pytorch"
     return {"variant": choice, "reason": reason, "int8_speedup_vs_fp32": round(speedup, 4)}
+
+
+def choose_sets(verifier_sets: dict[str, dict], names: list[str] | None) -> dict[str, dict]:
+    """The verifier sets to check: all of them, or only the named ones (in config order).
+
+    On the deployment host only sets that may be copied there are named (FEVER dev and the Hindi
+    test): fact-check article text never leaves the laptop, so test_time is not even read."""
+    if not names:
+        return dict(verifier_sets)
+    unknown = sorted(set(names) - set(verifier_sets))
+    if unknown:
+        raise ValueError(f"unknown verifier sets {unknown}; configured: {sorted(verifier_sets)}")
+    return {name: spec for name, spec in verifier_sets.items() if name in names}

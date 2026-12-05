@@ -18,7 +18,7 @@ internet ──80/443──▶ Caddy (Let's Encrypt) ──▶ api:8000 ──�
 | Choice | Why |
 |---|---|
 | Azure for Students | $100 of credit, no card needed. |
-| **B2als_v2** (2 vCPU, 4 GB, x86) | The API needs about 3.3 GB with one inference slot. Every earlier measurement was on x86, so this is the same CPU type. |
+| **B2als_v2** (2 vCPU, 4 GB, x86) in **Central India** | The API needs about 3.3 GB with one inference slot. Every earlier measurement was on x86, so this is the same CPU type. The cheapest size with 4 GB that this subscription can use, in the region closest to the users (~$18/month). |
 | Caddy + DuckDNS | Free domain and free, automatic HTTPS. |
 | Tailscale for SSH | Port 22 is never open to the internet, not even for CI. |
 | GHCR package public | The VM pulls without credentials. The image holds no secrets or weights; CI checks this on every build. |
@@ -41,11 +41,29 @@ Order matters: Tailscale comes before the VM, so the VM can join your private ne
 
 ### 1. Azure for Students
 1. Go to <https://azure.microsoft.com/free/students>, sign in, and verify with your **college email**. No card is asked for.
-2. Check where you may create resources. Portal → **Policy** → **Assignments** → *Allowed locations* (student subscriptions are limited to a few regions).
-   - Choose the allowed region nearest to India.
-   - Check that **Standard_B2als_v2** is offered there: you'll see this in the VM size list in step 4.
-3. **Budget alert:** Portal → **Cost Management** → **Budgets** → **Add**.
-   - Monthly, **$10**, alerts at 50%, 80% and 100%, to your email.
+2. Check where you may create resources. Portal → **Policy** → **Assignments** → *Allowed resource deployment regions*.
+   - This subscription allows `centralindia`, `indiasouthcentral`, `uaenorth`, `malaysiawest` and `indonesiacentral`.
+   - Use **Central India** (Pune): it's nearest to the users and the cheapest of the five for this size.
+3. **Check that the size is available to your subscription first.** These commands only read:
+   ```powershell
+   winget install -e --id Microsoft.AzureCLI      # once; then open a new terminal
+   az login                                       # opens the browser
+   az account set --subscription "Azure for Students"
+   az vm list-skus --location centralindia --size Standard_B2als_v2 --all --output table
+   ```
+   Read the *Restrictions* column:
+   - **`NotAvailableForSubscription, type: Zone … zones: 1,2,3`**: the size can't go into any availability zone, but a VM **with no zone** works. This was the result on 2026-12-06. Step 4's *No infrastructure redundancy required* creates exactly that.
+   - **`type: Location`**: the size isn't available in that region at all. Use a fallback (below).
+   - **`None`**: available everywhere, zones included.
+
+   If creating the VM fails anyway (`SkuNotAvailable` or `AllocationFailed`, i.e. no capacity), try these in order:
+   1. **India South Central** (Hyderabad), B2als_v2: no restrictions on 2026-12-06. Its B-series price isn't in Azure's public price list yet, so check the price the portal shows before you create.
+   2. **Central India, B2ls_v2** (Intel, 4 GB) in **zone 3**: the only zone not restricted. About $33 a month.
+
+   A brand-new subscription shows no quotas (`az vm list-usage` is empty) until its first VM registers the Compute and Network providers. The portal does this for you during step 4.
+4. **Budget alert:** Portal → **Cost Management** → **Budgets** → **Add**.
+   - Monthly, **$25**, alerts at 50%, 80% and 100%, to your email.
+   - $25 is a little above what the setup costs running 24/7 (about $24, see *Cost*), so a 100% alert means something unexpected is running.
    - The credit balance is also at <https://www.microsoftazuresponsorships.com/Balance>.
 
 ### 2. SSH keys (on your laptop)
@@ -99,8 +117,9 @@ ssh-keygen -t ed25519 -a 100 -C "verifact-deploy (GitHub Actions)" -N "" -f ~/.s
 
 ### 4. Create the VM (Azure portal → Virtual machines → Create)
 - **Basics:**
-  - Resource group: new, `verifact-rg`. Name: `verifact-vm`. Region: the allowed one from step 1.
-  - Image: **Ubuntu Server 24.04 LTS – x64 Gen2**. Size: **Standard_B2als_v2**.
+  - Resource group: new, `verifact-rg`. Name: `verifact-vm`. Region: **(Asia Pacific) Central India**.
+  - Availability options: **No infrastructure redundancy required**. The subscription may not place this size in any zone (step 1.3); a VM with no zone is allowed.
+  - Image: **Ubuntu Server 24.04 LTS – x64 Gen2**. Size: **Standard_B2als_v2** (*See all sizes* if it isn't listed).
   - Authentication: **SSH public key**. Username `azureuser`. Key source: *Use existing public key*; paste the contents of `verifact-admin.pub`.
   - Public inbound ports: **None**.
 - **Disks:** OS disk **Standard SSD**, **32 GiB**. That covers about 15 GB of images and models, plus the parity bundle while it's in use.
@@ -301,19 +320,19 @@ python scripts/run_loadtest.py --url https://verifact-xyz.duckdns.org --label az
 
 ## Cost: keep the credit going
 
-| Item (pay-as-you-go, US regions; check yours in the Azure pricing calculator) | per month |
+| Item (Central India, Linux, pay-as-you-go; Azure retail prices, 2026-12-06) | per month |
 |---|---|
-| B2als_v2, running 24/7 | ~$27.5 |
-| 32 GiB Standard SSD (E4) | ~$2.4 |
-| Static Standard public IPv4 | ~$3.7 |
+| B2als_v2, running 24/7 ($0.0246/h) | ~$18.0 |
+| 32 GiB Standard SSD (E4) | ~$2.6 |
+| Static Standard public IPv4 ($0.005/h) | ~$3.7 |
 | Outbound traffic (first 100 GB free) | ~$0 |
-| **Total, 24/7** | **~$34**, so $100 lasts about 3 months |
-| Running 12 h a day (auto-shutdown) | ~$20, about 5 months |
+| **Total, 24/7** | **~$24**, so $100 lasts about 4 months |
+| Running 12 h a day (auto-shutdown) | ~$15, about 6–7 months |
 | Deallocated, started only for demos | ~$6 (disk + IP) |
 
 - **Auto-shutdown** (VM → Operations → Auto-shutdown) **deallocates** the VM at a set time (choose *India Standard Time*). Start it again from the portal; the containers come back by themselves in about 35 s.
 - **Stop vs deallocate:** *Stop* in the portal deallocates (no compute charge). `sudo shutdown` from inside the VM does **not**: the VM stays allocated and keeps billing.
-- **Budget alerts** (step 1) email you at $5, $8 and $10 a month.
+- **Budget alerts** (step 1) email you at $12.50, $20 and $25 a month.
 - **When the credit runs out**, Azure disables the subscription and stops its resources; with no card on file, nothing is charged. Copy anything you need (results, the parity report) before that.
 
 ## Troubleshooting

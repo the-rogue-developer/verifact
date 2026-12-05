@@ -2,11 +2,20 @@ import json
 
 import pytest
 
-from verifact.experiments.factcheck_matrix import prepare_rehearsal, success_section
-from verifact.experiments.factcheck_rehearsal import (ARM_FILES, NEI_SOURCE, audit_nei, build_mix, build_nei_pairs,
-                                                      mix_part, overlap_distribution, overlap_only_baseline_3way,
-                                                      passage_hash, write_report_hashes)
 from verifact.experiments.checkpoints import job_identity
+from verifact.experiments.factcheck_matrix import prepare_rehearsal, success_section
+from verifact.experiments.factcheck_rehearsal import (
+    ARM_FILES,
+    NEI_SOURCE,
+    audit_nei,
+    build_mix,
+    build_nei_pairs,
+    mix_part,
+    overlap_distribution,
+    overlap_only_baseline_3way,
+    passage_hash,
+    write_report_hashes,
+)
 from verifact.io import write_jsonl
 from verifact.labels import NEI, REFUTES, SUPPORTS
 
@@ -24,7 +33,7 @@ class FakeScorer:
     def score(self, pairs, phase):
         self.calls += len(pairs)
         result = []
-        for evidence, claim in pairs:
+        for evidence, _claim in pairs:
             entails = "confirms" in evidence.split()
             result.append({"neutral": 0.05 if entails else 0.95, "entailment": 0.9 if entails else 0.02,
                            "contradiction": 0.05 if entails else 0.03})

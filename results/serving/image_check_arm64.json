@@ -1,0 +1,17 @@
+{
+ "image": "verifact-api:arm64",
+ "id": "sha256:640d13e267eda55cf2361023824b0dd0473c69eceff83ce64e68135b608a90f6",
+ "platform": "linux/arm64",
+ "size_bytes": 2117685195,
+ "size_gb": 1.97,
+ "layers": 8,
+ "user": "verifact",
+ "files_scanned": 43001,
+ "secret_values_checked": [
+  "HF_TOKEN (.env)",
+  "HF_TOKEN (environment)"
+ ],
+ "container_checked": null,
+ "findings": [],
+ "passed": true
+}

@@ -33,7 +33,7 @@ from collections import Counter
 from pathlib import Path
 
 from ..io import read_jsonl
-from ..labels import NEI, NLI_LABELS, REFUTES, SUPPORTS
+from ..labels import NEI, NLI_LABELS
 from .factcheck_nli import claim_overlap, overlap_features
 from .manifest import fingerprint_path
 from .training_data import check_overlap, claim_keys

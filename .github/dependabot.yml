@@ -1,0 +1,14 @@
+# Keeps the pinned action SHAs and base-image digests current (pins that are never updated go stale).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: monthly}
+    groups:
+      actions: {patterns: ["*"]}
+  - package-ecosystem: docker
+    directory: /
+    schedule: {interval: monthly}
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: {interval: monthly}

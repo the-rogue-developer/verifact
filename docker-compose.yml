@@ -1,0 +1,74 @@
+# Local stack (Phase 3, M2):
+#   docker compose up --build -d             api + redis
+#   docker compose --profile m4 up -d        + postgres (used from M4, the feedback store)
+#
+# Settings come from .env (copy .env.example). HF_TOKEN is passed as a secret FILE
+# (/run/secrets/hf_token), not as an environment variable, so `docker inspect` never shows it.
+# Only the variables listed under `environment` reach the container.
+
+name: verifact
+
+services:
+  api:
+    build:
+      context: .
+      args:
+        GIT_SHA: ${GIT_SHA:-unknown}   # GIT_SHA=$(git rev-parse HEAD) docker compose build
+    image: verifact-api:local
+    ports:
+      - "127.0.0.1:8000:8000"          # this machine only; M3 puts a reverse proxy in front
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      HF_TOKEN_PATH: /run/secrets/hf_token
+      VERIFACT_API_KEY_HASHES: ${VERIFACT_API_KEY_HASHES:-}
+      # Python sees the host's CPUs, not the container's limit: set serving.threads here when you set `cpus`.
+      VERIFACT_SET: ${VERIFACT_SET:-}
+    secrets:
+      - hf_token
+    volumes:
+      - hf-cache:/data/hf              # bundle + public models: downloaded once, kept across restarts
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    stop_grace_period: 30s             # lets running requests finish (request_timeout_s is 30)
+
+  redis:
+    image: redis:8-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
+    # A cache and rate-limit counters only: nothing to persist, and a bounded memory with LRU eviction.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb",
+              "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  postgres:
+    profiles: ["m4"]                   # not started by default: nothing uses it before M4
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    environment:
+      POSTGRES_DB: verifact
+      POSTGRES_USER: verifact
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U verifact -d verifact"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+secrets:
+  hf_token:
+    environment: HF_TOKEN              # from .env or the shell; read-only token
+  postgres_password:
+    environment: POSTGRES_PASSWORD
+
+volumes:
+  hf-cache:
+  pg-data:

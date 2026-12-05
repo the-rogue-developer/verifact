@@ -15,7 +15,7 @@ often the label survived translation.
 
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 TranslateFn = Callable[[list[str]], list[str]]
 

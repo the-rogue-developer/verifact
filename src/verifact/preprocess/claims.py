@@ -10,7 +10,7 @@ Two modes:
 from __future__ import annotations
 
 import re
-from typing import Callable
+from collections.abc import Callable
 
 # Sentence boundary: . ! ? or the Devanagari danda (।), followed by space or end.
 _SENT_SPLIT = re.compile(r"(?<=[.!?।])\s+|\n+")

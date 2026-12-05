@@ -1,0 +1,31 @@
+{
+ "what": "The arm64 image under QEMU emulation (Docker Desktop, x86-64 laptop) vs the amd64 image, same hf-cache volume (offline), same three messages. Checks that the arm64 wheels compute the same answers; emulated timings are not a performance measurement (native arm64 runs in CI).",
+ "arm64_build_seconds_emulated": 996,
+ "arm64_models_loaded_seconds_emulated": 264.6,
+ "arm64_seconds_per_message_emulated": [
+  944.6,
+  793.2,
+  755.9
+ ],
+ "verdicts_amd64": [
+  "TRUE",
+  "FALSE",
+  "TRUE"
+ ],
+ "verdicts_arm64": [
+  "TRUE",
+  "FALSE",
+  "TRUE"
+ ],
+ "claim_labels_equal": true,
+ "evidence_ids_and_order_equal": true,
+ "max_probability_diff": 6.706971497405512e-06,
+ "max_rerank_score_diff": 1.0967254638671875e-05,
+ "fp32_gate_max_prob_diff": 0.0001,
+ "messages": [
+  "Ranchi is the capital of Jharkhand.",
+  "Ranchi is the capital of Bihar.",
+  "रांची झारखंड की राजधानी है।"
+ ],
+ "backend": "onnx-fp32/pytorch"
+}

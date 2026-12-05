@@ -10,8 +10,15 @@ from verifact.data import factchecks
 from verifact.data.factcheck_articles import Article, ArticleFetcher, ArticleRejected, extract_passage, url_key
 from verifact.data.factcheck_reasoning import contains_negation, corrected_title
 from verifact.experiments.factcheck_data import (
-    REFERENCE_ROLES, _contrastive_pairs, _date_cutoffs, balance_train, collect_dataset, rating_label,
-    read_references, replay_reviews, split_pairs,
+    REFERENCE_ROLES,
+    _contrastive_pairs,
+    _date_cutoffs,
+    balance_train,
+    collect_dataset,
+    rating_label,
+    read_references,
+    replay_reviews,
+    split_pairs,
 )
 from verifact.io import write_jsonl
 from verifact.labels import REFUTES, SUPPORTS

@@ -5,8 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from .manifest import fingerprint_path, write_metadata
 
@@ -135,7 +135,7 @@ class CheckpointStore:
         shutil.copytree(local, self.partial)
         copied = fingerprint_path(self.partial)
         if copied["sha256"] != source["sha256"]:
-            raise IOError("Copied checkpoint failed SHA-256 verification")
+            raise OSError("Copied checkpoint failed SHA-256 verification")
         write_metadata(self.partial / READY, {"identity": self.identity, "sha256": copied["sha256"]})
         self.partial.replace(self.root / local.name)
         print(f"Saved {local.name}: {directory_bytes(local)/GIB:.2f} GiB; "

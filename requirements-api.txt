@@ -1,0 +1,24 @@
+# The API image (Dockerfile, Phase 3 M2): only what `uvicorn verifact.api.app:app` imports.
+# Exact pins (==), so two builds of the same commit get the same packages. These are the
+# versions the test suite and the M1 measurements ran with; change them on purpose, then re-test.
+# Not here: training, data collection, Streamlit, ONNX export (onnx), load testing.
+#
+# torch is installed first, from the PyTorch CPU index (see the Dockerfile). The x86-64 wheel on
+# PyPI bundles CUDA libraries (several GB) that a CPU server never loads.
+torch==2.15.0
+transformers==5.24.1
+tokenizers==0.23.3
+safetensors==0.8.0
+sentence-transformers==6.3.0     # e5 dense encoder and the PyTorch cross-encoder
+huggingface_hub==2.4.0           # private bundle + public models, pinned revisions
+hf-xet==1.8.0                    # the Hub's chunked download backend
+onnxruntime==1.32.0
+faiss-cpu==1.16.0
+rank-bm25==0.2.2
+numpy==2.5.5
+PyYAML==6.0.4
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+pydantic==2.14.4
+redis==8.2.0
+limits==5.8.0

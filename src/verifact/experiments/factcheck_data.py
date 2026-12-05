@@ -17,15 +17,25 @@ from itertools import islice
 from pathlib import Path
 
 from ..data.factcheck_articles import ArticleFetcher, ArticleRejected, extract_passage, publisher_domain, url_key
-from ..data.factchecks import api_key, discover, discover_all
 from ..data.factcheck_reasoning import contains_negation, corrected_title
+from ..data.factchecks import api_key, discover, discover_all
 from ..io import iter_jsonl, read_jsonl, write_jsonl
 from ..labels import REFUTES, SUPPORTS
 from ..preprocess.langid import detect_language
 from .checkpoints import job_identity
-from .factcheck_nli import (IndependentScorer, claim_only_baseline, copy_similarity_sweep, drop_near_copy_pairs,
-                            lexical_overlap_by_label, limit_negation, match_overlap, overlap_bin_edges,
-                            overlap_histogram, overlap_only_baseline, screen_reviews)
+from .factcheck_nli import (
+    IndependentScorer,
+    claim_only_baseline,
+    copy_similarity_sweep,
+    drop_near_copy_pairs,
+    lexical_overlap_by_label,
+    limit_negation,
+    match_overlap,
+    overlap_bin_edges,
+    overlap_histogram,
+    overlap_only_baseline,
+    screen_reviews,
+)
 from .manifest import fingerprint_path, fingerprint_rows, write_metadata
 from .training_data import check_overlap, claim_key, claim_keys
 
@@ -327,7 +337,7 @@ def finalize_train_matched(rows: list[dict], config: dict, negation_gap: float,
     edges = overlap_bin_edges(rows, stopwords, config["balance"]["overlap_bins"])
     before = overlap_histogram(rows, stopwords, edges)
     removed = Counter()
-    for rounds in range(1, 11):
+    for rounds in range(1, 11):  # noqa: B007 - read after the loop: the number of rounds it took
         rows, info = match_overlap(rows, stopwords, edges, share, seed)
         removed.update(info["removed"])
         gap = _negation_gap(_negation_by_label(rows, markers)) or 0

@@ -23,8 +23,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from verifact.config import load_config  # noqa: E402
 from verifact.experiments.factcheck_data import SPLITS  # noqa: E402
-from verifact.experiments.factcheck_spotcheck import (export_spotcheck, grounded_rate, read_sheet,  # noqa: E402
-                                                      rule_effects, stricter_rules, write_sheet)
+from verifact.experiments.factcheck_spotcheck import (  # noqa: E402
+    export_spotcheck,
+    grounded_rate,
+    read_sheet,
+    rule_effects,
+    stricter_rules,
+    write_sheet,
+)
 from verifact.io import read_jsonl  # noqa: E402
 
 

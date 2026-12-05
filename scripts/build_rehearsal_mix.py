@@ -30,10 +30,19 @@ from verifact.config import load_config  # noqa: E402
 from verifact.experiments.checkpoints import job_identity  # noqa: E402
 from verifact.experiments.factcheck_matrix import prepare_inputs  # noqa: E402
 from verifact.experiments.factcheck_nli import IndependentScorer  # noqa: E402
-from verifact.experiments.factcheck_rehearsal import (ARM_FILES, NEI_SPLITS, OUTPUT_FILES,  # noqa: E402
-                                                      audit_nei, build_mix, build_nei_pairs, mix_part,
-                                                      overlap_distribution, overlap_only_baseline_3way,
-                                                      passage_hash, write_report_hashes)
+from verifact.experiments.factcheck_rehearsal import (  # noqa: E402
+    ARM_FILES,
+    NEI_SPLITS,
+    OUTPUT_FILES,
+    audit_nei,
+    build_mix,
+    build_nei_pairs,
+    mix_part,
+    overlap_distribution,
+    overlap_only_baseline_3way,
+    passage_hash,
+    write_report_hashes,
+)
 from verifact.io import read_jsonl, write_jsonl  # noqa: E402
 from verifact.labels import NEI  # noqa: E402
 

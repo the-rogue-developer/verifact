@@ -34,9 +34,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from verifact.config import load_config  # noqa: E402
+from verifact.retrieval.hybrid import rerank_pool  # noqa: E402
 from verifact.serving.loader import inference_threads, load_serving_config  # noqa: E402
 from verifact.serving.parity import median_ms  # noqa: E402
-from verifact.retrieval.hybrid import rerank_pool  # noqa: E402
 from verifact.serving.rerank_depth import kept_ids, propose, relevance_changes, verdict_changes  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]

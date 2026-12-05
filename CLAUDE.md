@@ -19,6 +19,8 @@ UNVERIFIED, with a style-classifier fallback when no evidence is found.
 
 ## Commands
 - Tests (offline, CPU, a few seconds): `python -m pytest -q`
+- Lint (CI fails on it): `ruff check .` (config in `pyproject.toml`)
+- API in Docker: `docker compose up --build -d` (needs a read-only `HF_TOKEN` in `.env`; see `docs/serving.md`)
 - TF-IDF baseline: `python scripts/train_tfidf.py --mode pair --train FILE --out artifacts/x.joblib`
 - Evaluate any model on many test sets: `python scripts/evaluate.py --model PATH --data A.jsonl B.jsonl`
 - GPU training runs on Colab/Kaggle via `notebooks/colab_quickstart.ipynb`, not locally

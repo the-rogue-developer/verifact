@@ -6,8 +6,8 @@ import bisect
 import json
 import random
 import statistics
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from ..data.xfact import load_xfact
 from ..eval.evidence_diagnostics import score_evidence
@@ -434,7 +434,7 @@ def prepare_rehearsal(data: dict, rehearsal_dir: Path, target: Path) -> dict:
     external = {name: data["held_out"][name] for name in ("fever_dev", "hindi_test", "xfact_test", "xfact_ood")}
     audit_nei(nei, splits, external)
     held_out = {name: rows for name, rows in data["held_out"].items()}
-    for arm, name in ARM_FILES.items():
+    for name in ARM_FILES.values():
         check_overlap(files[name], {**held_out, "combined_dev": files["dev.jsonl"]})
     test_3way = [{key: value for key, value in row.items() if key != "overlap_bucket"}
                  for row in data["held_out"]["test_time"]] + nei["test_time"]

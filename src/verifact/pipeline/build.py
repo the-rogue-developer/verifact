@@ -82,7 +82,9 @@ def build_pipeline(cfg: dict, *, verifier=None, reranker=None, passages: list[di
     st = cfg.get("style") or {}
     if st.get("model_dir"):
         style_clf = TextClassifier(st["model_dir"])
-        style_scorer = lambda text: style_clf.positive_scores([text], FAKE)[0]
+
+        def style_scorer(text: str) -> float:
+            return style_clf.positive_scores([text], FAKE)[0]
 
     p = cfg.get("pipeline", {})
     settings = PipelineSettings(

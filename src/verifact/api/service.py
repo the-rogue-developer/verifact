@@ -20,7 +20,6 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from ..pipeline.pipeline import DeadlineExceeded
-
 from .cache import cache_key, model_key
 
 

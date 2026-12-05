@@ -84,7 +84,7 @@ def verifier_parity(cfg: dict, threads: int) -> dict:
             began = time.perf_counter()
             probs[model_name][set_name] = model.predict([r["claim"] for r in rows], [r["evidence"] for r in rows])
             seconds[model_name][set_name] = (time.perf_counter() - began) / len(rows)
-        latency[model_name] = median_ms(lambda batch: model.predict(*batch), batches)
+        latency[model_name] = median_ms(lambda batch, model=model: model.predict(*batch), batches)
         print(model_name, "done; ms per", top_k, "pairs:", round(latency[model_name], 1), flush=True)
         del model
         gc.collect()
@@ -168,7 +168,7 @@ def reranker_parity(cfg: dict, threads: int, claims: list[str]) -> dict:
         model = load()
         scores[name] = model.score_pairs(pairs)
         # One call = one claim's candidates, the production shape.
-        latency[name] = median_ms(lambda group: model.score_pairs(group), groups)
+        latency[name] = median_ms(model.score_pairs, groups)
         print("reranker", name, "ms per claim:", round(latency[name], 1), flush=True)
         del model
         gc.collect()

@@ -2,8 +2,16 @@ import pytest
 
 from verifact.config import load_config
 from verifact.data.debias_patterns import CueFinder, restates_then_debunks
-from verifact.eval.challenge_sets import (balance, leak_audit, numeric_pairs, pattern_filters, same_topic_pairs,
-                                          score_sets, select_pattern_pairs, set_baselines)
+from verifact.eval.challenge_sets import (
+    balance,
+    leak_audit,
+    numeric_pairs,
+    pattern_filters,
+    same_topic_pairs,
+    score_sets,
+    select_pattern_pairs,
+    set_baselines,
+)
 from verifact.experiments.factcheck_nli import unsupported_share
 from verifact.experiments.factcheck_rehearsal import passage_hash
 from verifact.labels import NEI, REFUTES, SUPPORTS

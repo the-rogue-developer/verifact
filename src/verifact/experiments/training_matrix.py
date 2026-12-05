@@ -93,7 +93,7 @@ def train_job(cfg: dict, job: Path, identity: str, root: Path, scratch: Path, ma
                 src = local / "best"
                 shutil.copytree(src, staging)
                 if _model_sha(src) != _model_sha(staging):
-                    raise IOError("Copied final model failed SHA-256 verification")
+                    raise OSError("Copied final model failed SHA-256 verification")
                 staging.replace(model)
                 model_record = run.model_output(model)
                 write_metadata(job / "training_metrics.json", results)

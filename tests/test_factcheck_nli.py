@@ -4,14 +4,32 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from verifact.config import load_config
-from verifact.experiments.factcheck_data import (_contrastive_pairs, _negation_by_label, _negation_gap,
-                                                finalize_train, finalize_train_matched)
-from verifact.experiments.factcheck_nli import (IndependentScorer, _corrections, candidate_rows, claim_only_baseline,
-                                                clean_correction, merge_scores,
-                                                copy_similarity_sweep, drop_near_copy_pairs, limit_negation, near_copy,
-                                                incomplete_claim, match_overlap, overlap_bin_edges,
-                                                overlap_histogram, overlap_only_baseline, screen_reviews,
-                                                unsupported_share)
+from verifact.experiments.factcheck_data import (
+    _contrastive_pairs,
+    _negation_by_label,
+    _negation_gap,
+    finalize_train,
+    finalize_train_matched,
+)
+from verifact.experiments.factcheck_nli import (
+    IndependentScorer,
+    _corrections,
+    candidate_rows,
+    claim_only_baseline,
+    clean_correction,
+    copy_similarity_sweep,
+    drop_near_copy_pairs,
+    incomplete_claim,
+    limit_negation,
+    match_overlap,
+    merge_scores,
+    near_copy,
+    overlap_bin_edges,
+    overlap_histogram,
+    overlap_only_baseline,
+    screen_reviews,
+    unsupported_share,
+)
 from verifact.labels import REFUTES, SUPPORTS
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs" / "factcheck_data.yaml"

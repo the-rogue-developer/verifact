@@ -12,7 +12,8 @@ on the whole corpus. We run it only on the fused top ~50.
 
 from __future__ import annotations
 
-from typing import Callable, Protocol
+from collections.abc import Callable
+from typing import Protocol
 
 
 class Retriever(Protocol):

@@ -22,6 +22,28 @@ set PYTHONPATH=src
 uvicorn verifact.api.app:app --port 8000 --no-access-log     # http://localhost:8000/docs
 curl -X POST localhost:8000/verify -H "content-type: application/json" -d "{\"text\": \"Ranchi is the capital of Bihar.\"}"
 ```
+## Run it in Docker (M2)
+```bash
+cp .env.example .env                  # then set HF_TOKEN to a READ-ONLY token for the model bundle
+GIT_SHA=$(git rev-parse HEAD) docker compose up --build -d      # api + redis
+curl localhost:8000/health            # 503 "loading" until the models are in, then 200
+docker compose --profile m4 up -d     # also postgres (used from M4)
+python scripts/check_image.py verifact-api:local                 # size + no-secrets check
+python scripts/measure_container_start.py --out results/serving/docker_start.json
+```
+- **What is in the image.**
+  - Python 3.12, the API's own dependencies (`requirements-api.txt`, exact pins, CPU-only torch), the installed package, and `configs/serving.yaml` + `configs/pipeline.yaml`.
+  - `.dockerignore` is an allow-list, so `.env`, `.git`, `data/` and `artifacts/` never reach the build.
+  - No model weights and no secrets. `scripts/check_image.py` scans every file, the image config and the layer history; CI runs it on every pull request.
+- **Where the models come from.**
+  - The image pins the bundle: `BUNDLE_REPO` / `BUNDLE_REVISION` build args → `VERIFACT_IMAGE_SET`. `VERIFACT_SET` is applied after it, so a deployment can still override a setting.
+  - On start, only the files this config serves are downloaded (`loader.bundle_patterns`). With the verifier on ONNX fp32 and the re-ranker on PyTorch, that skips both int8 files and the ONNX re-ranker (about 1.1 GB). The PyTorch verifier still comes: on `backend: auto` it is the fallback.
+  - Everything is cached in the `hf-cache` volume, so a restart does not download again.
+- **Secrets.** Compose passes `HF_TOKEN` (and the Postgres password) as secret *files* under `/run/secrets/`. They are not environment variables, so `docker inspect` can't show them; `huggingface_hub` reads the file through `HF_TOKEN_PATH`.
+  - Compose prefers a variable set in your shell over `.env`. If your shell has a (write) `HF_TOKEN` from `huggingface-cli login` work, run `env -u HF_TOKEN docker compose up` so the read-only token in `.env` is the one used.
+- **Runtime.** A non-root user (uid 10001), one uvicorn process (more workers would load every model again), and a health check on `/health` with a 20-minute start period for the first download. A server that can't load its models exits, and `restart: unless-stopped` starts it again.
+- **CI** (`.github/workflows/`): `ci.yml` runs ruff, the offline tests, and the image build on native amd64 and arm64 runners, with a smoke test and the no-secrets check. `image.yml` pushes `ghcr.io/<owner>/verifact-api:sha-<commit>` (amd64 + arm64) on main. Actions are pinned to commit SHAs; Dependabot proposes updates.
+
 Load test (starts the server itself for each backend and cache mode):
 ```bash
 pip install -r requirements-loadtest.txt

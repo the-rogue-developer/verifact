@@ -1,0 +1,104 @@
+# Every pull request (and main): lint, the offline tests, and the API image built natively on
+# x86-64 and ARM64 runners, then checked for secrets and smoke-tested. Nothing is pushed here
+# (see image.yml), and no secret is used, so pull requests from forks run the same checks.
+#
+# Actions are pinned to full commit SHAs, not tags: a tag can be moved to other code, a commit
+# can't. The comment after each SHA names the release; Dependabot proposes updates.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"     # the image's Python
+  TORCH_INDEX: https://download.pytorch.org/whl/cpu
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install ruff==0.17.6
+      - run: ruff check --output-format=github .
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install (CPU torch first, so the CUDA wheels are never downloaded)
+        run: |
+          pip install --index-url "$TORCH_INDEX" "$(grep -E '^torch==' requirements-api.txt)"
+          pip install -r requirements.txt -r requirements-serving.txt -r requirements-tracking.txt
+      - name: Offline tests
+        env:
+          HF_HUB_OFFLINE: "1"          # a test that tries to download a model fails instead of passing by luck
+          TRANSFORMERS_OFFLINE: "1"
+        run: python -m pytest -q
+
+  image:
+    name: image (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}   # native ARM64: no QEMU emulation
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          load: true
+          push: false
+          tags: verifact-api:ci
+          build-args: GIT_SHA=${{ github.sha }}
+          cache-from: type=gha,scope=api-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=api-${{ matrix.arch }}
+      - name: Smoke test (imports, native libraries, the image's config passes the startup checks)
+        run: |
+          docker run --rm verifact-api:ci python -c "
+          import faiss, onnxruntime, torch, sentence_transformers
+          from verifact.api.app import create_app
+          app = create_app()   # runs check_serving_config with the baked-in bundle pin; loads no model
+          print('ok', torch.__version__, onnxruntime.__version__, faiss.__version__)
+          assert app.title == 'VeriFact API'
+          "
+      - name: Size and no-secrets check
+        run: |
+          python3 scripts/check_image.py verifact-api:ci --out image_check.json
+          python3 -c "
+          import json; r = json.load(open('image_check.json'))
+          print('| platform | size | layers | user | findings |'); print('|---|---|---|---|---|')
+          print(f\"| {r['platform']} | {r['size_gb']} GB | {r['layers']} layers | user {r['user']} | {len(r['findings'])} findings |\")
+          " >> "$GITHUB_STEP_SUMMARY"

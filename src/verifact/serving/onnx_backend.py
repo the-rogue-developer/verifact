@@ -121,8 +121,12 @@ class OnnxVerifier(_OnnxModel):
 class OnnxCrossEncoder(_OnnxModel):
     """(query, passage) -> raw relevance logit, the scale the relevance floor is tuned on."""
 
-    def __init__(self, onnx_dir: str | Path, variant: str = "int8", **kwargs):
+    def __init__(self, onnx_dir: str | Path, variant: str = "int8", max_length: int | None = None, **kwargs):
         super().__init__(onnx_dir, variant, expected_kind="reranker", **kwargs)
+        if max_length:
+            if max_length > self.max_length:
+                raise ValueError(f"max_length {max_length} is above this export's {self.max_length}")
+            self.max_length = int(max_length)
 
     def score_pairs(self, pairs: list[tuple[str, str]]) -> list[float]:
         if not pairs:

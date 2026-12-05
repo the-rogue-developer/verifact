@@ -42,7 +42,7 @@ python scripts/run_loadtest.py --label laptop     # -> results/serving/loadtest_
   - int8 is served only if every int8 gate passes **and** it is at least 15% faster than fp32 ONNX at the production batch shape;
   - otherwise fp32 ONNX is served. It gives the trained model's exact probabilities, and memory is not a constraint on a 16 GB host.
   - the chosen ONNX file must also be faster than PyTorch, or that model stays on PyTorch (`variant: pytorch`).
-  - On the laptop this chose **ONNX fp32 for the verifier** (16% faster than PyTorch; int8 only 3% faster than fp32) and **PyTorch for the cross-encoder**. There, int8 failed the floor-flip gate, and ONNX fp32 was about 60% slower than PyTorch on 50 pairs of up to 512 tokens. Sorting batches by length and ONNX Runtime's transformer optimiser did not close the gap: the optimiser found no attention pattern to fuse in the TorchScript graph. PyTorch's fused (SDPA) attention is the likely reason for its lead on long inputs, but that is not verified.
+  - On the laptop this chose **ONNX fp32 for the verifier** (16% faster than PyTorch; int8 only 3% faster than fp32) and **PyTorch for the cross-encoder**. There, int8 failed the floor-flip gate, and ONNX fp32 was about 60% slower than PyTorch at 50 pairs per claim. Sorting batches by length and ONNX Runtime's transformer optimiser did not close the gap: the optimiser found no attention pattern to fuse in the TorchScript graph. The cause is not known. The pairs are short (median 187 tokens, only 0.2% over 256), so it is not long sequences.
   - Dynamic int8 sets its activation scale per batch, so an int8 score depends on the other pairs in its batch. Reordering batches moved the cross-encoder's floor flips from 0.45% to 0.58%. fp32 is unaffected.
   - The report's macro-F1 averages only over labels present in each set. test_time has no NOT ENOUGH INFO rows.
   - The models are loaded one at a time to keep peak memory low.
@@ -56,8 +56,11 @@ python scripts/run_loadtest.py --label laptop     # -> results/serving/loadtest_
   - Past the deadline the checkpoint raises `DeadlineExceeded`, and the remaining work is dropped.
   - A request that waited in the queue past its deadline never starts.
   - Without this, the first load test's timed-out requests kept holding slots, and the queue filled with instant 503s.
+- **Re-rank depth (M1.5).** `retrieval.rerank_depth`, `rerank_dense_extra` and `reranker_max_length` (all null = re-rank all 50 at 512 tokens) trade latency for evidence.
+  - Depth 20 is 2.4x faster for a single user, but it loses relevant cross-lingual passages, so the default stays at 50.
+  - Measure before changing them: `scripts/measure_rerank_depth.py`.
 - **Latency (laptop, 12 vCPUs).** Uncached: about 7.5 s p50 / 9.2 s p95 at 2 concurrent requests. Cached: at most 16 ms p95. See `RESULTS.md`.
-  - The re-ranker (50 candidates of up to 512 tokens per claim) dominates.
+  - The re-ranker (50 candidates of about 190 tokens per claim) dominates.
   - These numbers are to be re-measured on the M3 host; on 2–4 vCPUs expect much worse.
 - **Cache.**
   - The key is `sha256(clean_text(message), model key)`. The pipeline's first step is `clean_text`, so equal keys always mean equal verdicts.

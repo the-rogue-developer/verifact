@@ -639,9 +639,11 @@ PyTorch**.
 - **Dynamic int8 scores depend on the batch.** The activation scale is set per batch, so changing
   only the batch grouping (sorting by length) moved the re-ranker's floor flips from 16 (0.45%,
   passing) to 21 (0.58%, failing). fp32 is unaffected.
-- **ONNX is slower than PyTorch for the cross-encoder on long inputs.** Batching by length gained
-  only ~4%. ONNX Runtime's transformer optimiser found no attention pattern to fuse in the
-  TorchScript graph. PyTorch's fused (SDPA) attention is the likely reason, but this is not verified.
+- **ONNX is slower than PyTorch for the cross-encoder, and the cause is not known.** Batching by
+  length gained only ~4%, and ONNX Runtime's transformer optimiser found no attention pattern to
+  fuse in the TorchScript graph. (Corrected in M1.5: this first said "on long inputs". The real
+  pairs are short: a claim plus a corpus passage is 187 tokens at the median and 211 at the 90th
+  percentile, with only 0.2% over 256. So long sequences can't explain the gap.)
 - Every number here is from one AVX2 CPU. int8 behaviour depends on the instruction set, so parity
   must be re-run on the deployment host (M3).
 
@@ -665,12 +667,107 @@ PyTorch**.
   - both to be re-measured on the deployment host in M3. The free hosts under consideration have
     2–4 vCPUs, so uncached latency there will likely be much worse.
 - **Throughput.** It stays at ~0.26 requests/s from 2 users up, so the CPU is already saturated at
-  2 concurrent requests, and more users only queue. The re-ranker dominates: 50 candidates of up
-  to 512 tokens per claim take ~3.5 s.
+  2 concurrent requests, and more users only queue. The re-ranker dominates: scoring 50 candidates
+  (about 190 tokens each) per claim takes ~3.5 s.
 - **Overload.** In the all-PyTorch 8-user run, timed-out requests kept running and held their slots,
   and the zero-wait Locust users filled the queue, which caused the instant 503s. Since then,
   timed-out requests stop at the next stage boundary (see `docs/serving.md`).
 - **Log privacy on the real server:** 0 of the 66 messages appear in ~109,000 log lines.
+
+## Re-rank depth (M1.5)
+
+Question: can the cross-encoder, which dominates CPU latency, score fewer candidates without losing
+evidence? Measured on 2026-12-05 with `scripts/measure_rerank_depth.py`
+(`results/serving/rerank_depth.json`; grid and rule in `configs/serving.yaml`, fixed before the run).
+
+**Rule (pre-registered).** Propose the setting with the lowest simulated-2-vCPU single-user latency
+that meets all three limits:
+- 0 lost demo verdicts;
+- ≤ 1 relevant KB passage lost from the kept evidence (290 labelled pairs, 58 claims, 158 relevant;
+  117 kept at the baseline);
+- ≤ 3 verdict changes on the 66 parity messages.
+
+Single-user means one request at a time. On the laptop that is the serving thread count (6). The
+simulated 2-vCPU host is a process pinned to logical CPUs 0 and 1 with 2 threads (20 messages).
+
+| Setting (depth[+dense extra] / max length) | Pairs re-ranked | Laptop p50 / p95 | 2-vCPU p50 / p95 | Cross-encoder ms per claim (laptop / 2-vCPU) | Relevant lost / gained | Verdict changes | Lost demo verdicts | Rule |
+|---|---|---|---|---|---|---|---|---|
+| 50 / 512 (today) | 50 | 3.75 s / 5.00 s | 7.29 s / 8.04 s | 3,088 / 5,607 | — | — | — | baseline |
+| 30 / 512 | 30 | 2.57 s / 3.17 s | 5.22 s / 5.49 s | 1,800 / 3,566 | 4 / 4 | 1 | 0 | fails: lost relevant |
+| 20 / 512 | 20 | 1.59 s / 2.12 s | 3.90 s / 4.21 s | 1,115 / 2,213 | 7 / 3 | 0 | 0 | fails: lost relevant |
+| 20 + 10 dense / 512 | 20.7 | 1.60 s / 2.16 s | 4.04 s / 4.46 s | 1,141 / 2,469 | 6 / 5 | 1 | 0 | fails: lost relevant |
+| 15 + 10 dense / 512 | 17.0 | 1.43 s / 2.05 s | 3.37 s / 4.04 s | 829 / 1,894 | 6 / 5 | 1 | 0 | fails: lost relevant |
+
+**Decision: 50 / 512 stays.** It is the default: `retrieval.rerank_depth`, `rerank_dense_extra`
+and `reranker_max_length` are all null. The options remain in the config for M3, where a 2–4 vCPU
+host may make the trade-off worth revisiting.
+
+**Why the smaller settings lose evidence: cross-lingual passages.** Almost every lost passage is a
+Hindi Wikipedia passage for an English or Hinglish claim. BM25 cannot match across scripts, so these
+passages come from one retriever only, get a single list's RRF score, and sit at fused ranks 22–47.
+The cross-encoder then ranks them into the kept top 3. Adding the dense top 10 ("+10 dense") does
+not reach them, because e5 itself ranks them 11–31:
+
+| Lost at 20 + 10 dense | BM25 rank | Dense rank | Fused rank |
+|---|---|---|---|
+| kb-en-10 · wiki-hi-ताजमहल#0 | — | 31 | 43 |
+| kb-en-12 · doc-mangalyaan-hi#0 | — | 13 | 27 |
+| kb-en-13 · wiki-hi-ISRO#1 | — | 11 | 22 |
+| kb-en-18 · wiki-hi-भारतीय_संसद#0 | — | 22 | 40 |
+| kb-hi-Latn-02 · wiki-hi-RBI#0 | 24 | — | 40 |
+| kb-hi-Latn-10 · wiki-hi-मंगलयान#0 | — | 31 | 47 |
+
+The dense extras did rescue `kb-hi-12 · wiki-en-Ranchi#0`, lost at depth 20. Keeping the others
+would take roughly the dense top 30, close to re-ranking all 50. A better first stage for
+cross-lingual queries (e.g. a translated BM25 query) would help more than a deeper re-rank;
+that is Phase 2 work.
+
+**max_length 256 was dropped before the full run.** A claim plus a corpus passage is 187 tokens at
+the median (90th percentile 211); only 0.2% of pairs exceed 256. On a 3-claim smoke run, 256 showed no latency
+difference and no floor-decision changes, so the full grid measured 512 only.
+`retrieval.reranker_max_length` stays as an option.
+
+**Refreshed checks at the shipped setting (50 / 512)**, re-run after the M1.5 code changes:
+- **Parity end to end:** ONNX fp32 verifier + PyTorch re-ranker against all-PyTorch: 0 of 66 verdicts
+  and 0 claim labels change.
+- **Load test** (same method as M1; the timeout checkpoints from M1 were in place for the first time):
+
+| Backend | Mode | Users | p50 | p95 | Requests/s | Failures |
+|---|---|---|---|---|---|---|
+| ONNX verifier + PyTorch re-ranker (served) | uncached | 2 | 6.5 s | 8.0 s | 0.31 | 0 |
+| | | 4 | 12.0 s | 14.0 s | 0.31 | 0 |
+| | | 8 | 25.0 s | 28.0 s | 0.30 | 0 |
+| | cached | 2 / 4 / 8 | 2 / 4 / 9 ms | 3 / 5 / 10 ms | ~870 | 0 |
+| All PyTorch | uncached | 2 | 6.4 s | 7.3 s | 0.32 | 0 |
+| | | 4 | 12.0 s | 14.0 s | 0.32 | 0 |
+| | | 8 | 26.0 s | 30.0 s | 0.30 | 1 / 25 (504) |
+| | cached | 2 / 4 / 8 | 2 / 4 / 9 ms | 3 / 5 / 10 ms | ~875 | 0 |
+
+- **Overload behaviour is fixed.** At 8 users, all-PyTorch now shows 1 timeout (504) and 8 brief 503s
+  in the server log. In M1 it was 15 × 504 and 1,038 instant 503s. Timed-out requests now stop at the
+  next stage and free their slot.
+- **Run-to-run variation is large on a laptop.**
+  - This run is ~1 s faster than M1 at 2 users (6.5 s vs 7.5 s p50) with the same pipeline and code
+    path, likely because fewer other programs were running.
+  - The ONNX verifier's M1 lead over PyTorch (7.5 vs 8.7 s) is within that noise here (6.5 vs 6.4 s).
+    The verifier is a small share of a request; the re-ranker dominates.
+  - Treat these as the laptop's order of magnitude. M3 measures the real host.
+- **The M1 restated target still holds:** about 7.5 s p50 / 9.2 s p95 uncached at 2 concurrent
+  requests, cached ≤ 16 ms p95. `results/serving/loadtest_laptop.json` now holds this run; the M1 run
+  is in git history.
+- **Log privacy:** 0 of the 66 messages appear in ~156,000 log lines.
+
+**The one verdict change, `relevance_claims:hi-12`** (रांची बिहार की राजधानी है।, "Ranchi is the
+capital of Bihar", which is false):
+- **Baseline (depth 50): FALSE, right but by luck.** The verifier says SUPPORTS 0.998 for
+  wiki-en-Ranchi#0 ("capital of Jharkhand", and it mentions "South Bihar") and 0.876 for
+  wiki-hi-झारखण्ड#0. The FALSE comes from wiki-en-Jaipur#0, labelled **not relevant**
+  (REFUTES 1.000).
+- **Depth 30 and the union settings: TRUE, wrong.** The Jaipur passage falls out (fused rank > 30)
+  and doc-ranchi#0 enters (REFUTES 1.000, correct), but the two wrong SUPPORTS outweigh it under
+  rank weighting.
+- **Known limitation of the frozen verifier:** for a Hindi claim that names the wrong state, it says
+  SUPPORTS to passages naming the right one.
 
 ## Analysis
 

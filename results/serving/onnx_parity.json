@@ -175,6 +175,12 @@
    "verifier": "fp32",
    "reranker": "pytorch"
   },
+  "retrieval": {
+   "candidates": 50,
+   "rerank_depth": null,
+   "reranker_max_length": null,
+   "min_rerank_score": -0.37
+  },
   "verdict_changes": 0,
   "claim_label_changes": 0
  }

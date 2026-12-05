@@ -1,0 +1,264 @@
+{
+ "config": "configs/serving.yaml",
+ "baseline": "50/512",
+ "rule": {
+  "max_lost_demo": 0,
+  "max_lost_relevant": 1,
+  "max_verdict_changes": 3
+ },
+ "proposal": {
+  "setting": {
+   "rerank_depth": 50,
+   "reranker_max_length": 512
+  },
+  "name": "50/512",
+  "cost_field": "cost_ms",
+  "failed_rules": {
+   "50/512": [],
+   "30/512": [
+    "lost_relevant"
+   ],
+   "20/512": [
+    "lost_relevant"
+   ],
+   "20+10d/512": [
+    "lost_relevant"
+   ],
+   "15+10d/512": [
+    "lost_relevant"
+   ]
+  }
+ },
+ "laptop_threads": 6,
+ "two_vcpu": {
+  "cpus": [
+   0,
+   1
+  ],
+  "threads": 2,
+  "messages": 20,
+  "kb_claims": 10
+ },
+ "messages": 66,
+ "kb_claims": 58,
+ "kb_relevant": 158,
+ "kb_relevant_kept_at_baseline": 117,
+ "settings": [
+  {
+   "name": "50/512",
+   "depth": 50,
+   "dense_extra": null,
+   "max_length": 512,
+   "mean_pairs_reranked": 50.0,
+   "laptop_single_user": {
+    "p50_ms": 3752.0,
+    "p95_ms": 4995.9,
+    "n": 66
+   },
+   "laptop_ce_ms_per_claim": 3088.4,
+   "two_vcpu_single_user": {
+    "p50_ms": 7285.2,
+    "p95_ms": 8039.3,
+    "n": 20
+   },
+   "two_vcpu_ce_ms_per_claim": 5606.5,
+   "cost_ms": 7285.2,
+   "floor_abstain_changes": [],
+   "relevant_kept": 117,
+   "lost_relevant": [],
+   "gained_relevant": [],
+   "unlabelled_kept": [],
+   "verdict_changes": [],
+   "lost_demo_verdicts": []
+  },
+  {
+   "name": "30/512",
+   "depth": 30,
+   "dense_extra": null,
+   "max_length": 512,
+   "mean_pairs_reranked": 30.0,
+   "laptop_single_user": {
+    "p50_ms": 2570.5,
+    "p95_ms": 3173.2,
+    "n": 66
+   },
+   "laptop_ce_ms_per_claim": 1800.3,
+   "two_vcpu_single_user": {
+    "p50_ms": 5218.1,
+    "p95_ms": 5486.6,
+    "n": 20
+   },
+   "two_vcpu_ce_ms_per_claim": 3565.6,
+   "cost_ms": 5218.1,
+   "floor_abstain_changes": [],
+   "relevant_kept": 117,
+   "lost_relevant": [
+    "kb-en-10:wiki-hi-ताजमहल#0",
+    "kb-en-18:wiki-hi-भारतीय_संसद#0",
+    "kb-hi-Latn-02:wiki-hi-भारतीय_रिज़र्व_बैंक#0",
+    "kb-hi-Latn-10:wiki-hi-मंगलयान#0"
+   ],
+   "gained_relevant": [
+    "kb-en-10:doc-taj#0",
+    "kb-hi-12:doc-ranchi#0",
+    "kb-hi-Latn-02:wiki-hi-भारतीय_स्टेट_बैंक#3",
+    "kb-hi-Latn-13:wiki-hi-ताजमहल#0"
+   ],
+   "unlabelled_kept": [],
+   "verdict_changes": [
+    {
+     "id": "relevance_claims:hi-12",
+     "old": "FALSE",
+     "new": "TRUE",
+     "expected": null,
+     "new_correct": null
+    }
+   ],
+   "lost_demo_verdicts": []
+  },
+  {
+   "name": "20/512",
+   "depth": 20,
+   "dense_extra": null,
+   "max_length": 512,
+   "mean_pairs_reranked": 20.0,
+   "laptop_single_user": {
+    "p50_ms": 1585.8,
+    "p95_ms": 2117.3,
+    "n": 66
+   },
+   "laptop_ce_ms_per_claim": 1115.0,
+   "two_vcpu_single_user": {
+    "p50_ms": 3899.0,
+    "p95_ms": 4205.3,
+    "n": 20
+   },
+   "two_vcpu_ce_ms_per_claim": 2213.4,
+   "cost_ms": 3899.0,
+   "floor_abstain_changes": [
+    "kb-hi-14"
+   ],
+   "relevant_kept": 113,
+   "lost_relevant": [
+    "kb-en-10:wiki-hi-ताजमहल#0",
+    "kb-en-12:doc-mangalyaan-hi#0",
+    "kb-en-13:wiki-hi-भारतीय_अंतरिक्ष_अनुसंधान_संगठन#1",
+    "kb-en-18:wiki-hi-भारतीय_संसद#0",
+    "kb-hi-12:wiki-en-Ranchi#0",
+    "kb-hi-Latn-02:wiki-hi-भारतीय_रिज़र्व_बैंक#0",
+    "kb-hi-Latn-10:wiki-hi-मंगलयान#0"
+   ],
+   "gained_relevant": [
+    "demo-ranchi-hi:wiki-hi-झारखण्ड#0",
+    "kb-en-10:doc-taj#0",
+    "kb-hi-Latn-02:wiki-hi-भारतीय_स्टेट_बैंक#3"
+   ],
+   "unlabelled_kept": [
+    "kb-en-12:wiki-en-Polar_Satellite_Launch_Vehicle#0",
+    "kb-hi-12:wiki-hi-राँची#0"
+   ],
+   "verdict_changes": [],
+   "lost_demo_verdicts": []
+  },
+  {
+   "name": "20+10d/512",
+   "depth": 20,
+   "dense_extra": 10,
+   "max_length": 512,
+   "mean_pairs_reranked": 20.7,
+   "laptop_single_user": {
+    "p50_ms": 1601.5,
+    "p95_ms": 2161.2,
+    "n": 66
+   },
+   "laptop_ce_ms_per_claim": 1140.9,
+   "two_vcpu_single_user": {
+    "p50_ms": 4041.9,
+    "p95_ms": 4462.3,
+    "n": 20
+   },
+   "two_vcpu_ce_ms_per_claim": 2468.6,
+   "cost_ms": 4041.9,
+   "floor_abstain_changes": [
+    "kb-hi-14"
+   ],
+   "relevant_kept": 116,
+   "lost_relevant": [
+    "kb-en-10:wiki-hi-ताजमहल#0",
+    "kb-en-12:doc-mangalyaan-hi#0",
+    "kb-en-13:wiki-hi-भारतीय_अंतरिक्ष_अनुसंधान_संगठन#1",
+    "kb-en-18:wiki-hi-भारतीय_संसद#0",
+    "kb-hi-Latn-02:wiki-hi-भारतीय_रिज़र्व_बैंक#0",
+    "kb-hi-Latn-10:wiki-hi-मंगलयान#0"
+   ],
+   "gained_relevant": [
+    "kb-en-10:doc-taj#0",
+    "kb-en-12:wiki-hi-मंगलयान#0",
+    "kb-hi-12:doc-ranchi#0",
+    "kb-hi-Latn-02:wiki-hi-भारतीय_स्टेट_बैंक#3",
+    "kb-hi-Latn-13:wiki-hi-ताजमहल#0"
+   ],
+   "unlabelled_kept": [],
+   "verdict_changes": [
+    {
+     "id": "relevance_claims:hi-12",
+     "old": "FALSE",
+     "new": "TRUE",
+     "expected": null,
+     "new_correct": null
+    }
+   ],
+   "lost_demo_verdicts": []
+  },
+  {
+   "name": "15+10d/512",
+   "depth": 15,
+   "dense_extra": 10,
+   "max_length": 512,
+   "mean_pairs_reranked": 17.0,
+   "laptop_single_user": {
+    "p50_ms": 1427.8,
+    "p95_ms": 2054.3,
+    "n": 66
+   },
+   "laptop_ce_ms_per_claim": 829.0,
+   "two_vcpu_single_user": {
+    "p50_ms": 3367.5,
+    "p95_ms": 4036.4,
+    "n": 20
+   },
+   "two_vcpu_ce_ms_per_claim": 1893.8,
+   "cost_ms": 3367.5,
+   "floor_abstain_changes": [
+    "kb-hi-14"
+   ],
+   "relevant_kept": 116,
+   "lost_relevant": [
+    "kb-en-10:wiki-hi-ताजमहल#0",
+    "kb-en-12:doc-mangalyaan-hi#0",
+    "kb-en-13:wiki-hi-भारतीय_अंतरिक्ष_अनुसंधान_संगठन#1",
+    "kb-en-18:wiki-hi-भारतीय_संसद#0",
+    "kb-hi-Latn-02:wiki-hi-भारतीय_रिज़र्व_बैंक#0",
+    "kb-hi-Latn-10:wiki-hi-मंगलयान#0"
+   ],
+   "gained_relevant": [
+    "kb-en-10:doc-taj#0",
+    "kb-en-12:wiki-hi-मंगलयान#0",
+    "kb-hi-12:doc-ranchi#0",
+    "kb-hi-Latn-02:wiki-hi-भारतीय_स्टेट_बैंक#3",
+    "kb-hi-Latn-13:wiki-hi-ताजमहल#0"
+   ],
+   "unlabelled_kept": [],
+   "verdict_changes": [
+    {
+     "id": "relevance_claims:hi-12",
+     "old": "FALSE",
+     "new": "TRUE",
+     "expected": null,
+     "new_correct": null
+    }
+   ],
+   "lost_demo_verdicts": []
+  }
+ ]
+}

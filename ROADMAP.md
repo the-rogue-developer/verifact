@@ -202,11 +202,11 @@ Phase 3 goes ahead without Phase 2. Where Phase 3 mentions a Phase 2 component (
 
 **3.1 Serving API** (M1, done 2026-12-05; see `docs/serving.md` and `RESULTS.md`)
 - [x] FastAPI service: `POST /verify` (text only; image input is a Phase 2 item) → JSON with the verdict, the per-claim results, the evidence, the sources and licences, the model version and the latency. Also `GET /health` and `GET /version`. Rate limits, input limits, optional API keys, CORS, JSON logs that never contain the message text.
-- [x] Export the verifier and re-ranker to **ONNX** and quantise them to int8 for CPU serving; keep a PyTorch fallback. Chosen per model by pre-registered parity gates, then latency: the verifier serves **ONNX fp32** (int8 passes every gate but is only 3% faster), and the re-ranker stays on **PyTorch** (int8 fails the floor-flip gate; ONNX fp32 is slower than PyTorch on 512-token pairs).
+- [x] Export the verifier and re-ranker to **ONNX** and quantise them to int8 for CPU serving; keep a PyTorch fallback. Chosen per model by pre-registered parity gates, then latency: the verifier serves **ONNX fp32** (int8 passes every gate but is only 3% faster), and the re-ranker stays on **PyTorch** (int8 fails the floor-flip gate; ONNX fp32 is slower than PyTorch at 50 pairs per claim).
 - [x] **Redis** cache keyed on the normalised message hash plus the model key (in-process fallback).
 - [x] p95 latency target on CPU defined and measured; an OpenAPI spec is generated; load test with Locust.
   **Restated target** (the planned 3.0 s uncached was not met without changing the frozen pipeline): uncached **~7.5 s p50 / 9.2 s p95 at 2 concurrent requests** on a 12-vCPU laptop; cached **≤ 16 ms p95**. To be re-measured on the deployment host in M3. The free hosts under consideration have 2–4 vCPUs, so uncached latency there will likely be much worse.
-- [ ] M1.5 (before M3): make the re-rank depth and the cross-encoder `max_length` configurable, and measure the latency and quality trade-off (plan pending approval).
+- [x] M1.5 (before M3): make the re-rank depth, a dense-extras union and the cross-encoder `max_length` configurable, and measure the latency and quality trade-off. **Result: 50 / 512 stays.** Every smaller setting loses 4–7 relevant cross-lingual passages (limit 1), which dense retrieval ranks 11–31. The options stay configurable for the M3 host. See `RESULTS.md`, "Re-rank depth (M1.5)".
 
 **3.2 Containerisation and CI/CD**
 - Dockerfiles for api, worker (ingestion) and app; `docker-compose.yml` for the local stack (api, qdrant, opensearch, redis, postgres).

@@ -21,7 +21,7 @@ serving:
     # scripts/check_onnx_parity.py (results/serving/onnx_parity.json, "selection"), laptop 2026-12-05:
     #   verifier fp32: int8 passes every gate but is only 3% faster (372 vs 360 ms per 3 pairs; PyTorch 443).
     #   reranker pytorch: int8 fails the floor-flip gate (0.58% > 0.5%), and ONNX fp32 is slower than
-    #   PyTorch on 50 pairs of up to 512 tokens (5,610 vs 3,505 ms per claim).
+    #   PyTorch at 50 pairs per claim (5,610 vs 3,505 ms per claim).
     verifier: {dir: artifacts/onnx/verifier, variant: fp32}
     reranker: {dir: artifacts/onnx/reranker, variant: pytorch}
 
@@ -100,3 +100,25 @@ parity:                          # scripts/check_onnx_parity.py; pre-registered 
     # exact probabilities, and memory is not a constraint on a 16 GB host. 15% was fixed before the
     # run, as a margin that ordinary run-to-run timing noise should not cross.
     int8_min_speedup: 0.15
+
+rerank_depth:                    # scripts/measure_rerank_depth.py (M1.5). Grid and rule fixed before the run.
+  output: results/serving/rerank_depth.json
+  # retrieval.reranker_max_length. 256 was dropped before the full run: a claim + corpus passage is
+  # 187 tokens at the median (p90 211) and only 0.2% of pairs exceed 256, so it changes ~nothing.
+  max_length: 512
+  # retrieval.rerank_depth (+ rerank_dense_extra). The first is the baseline. The union settings were
+  # added after the first run: 30 and 20 lost cross-lingual passages that only dense retrieval finds.
+  settings:
+    - {depth: 50}
+    - {depth: 30}
+    - {depth: 20}
+    - {depth: 20, dense_extra: 10}
+    - {depth: 15, dense_extra: 10}
+  latency_kb_claims: 20          # KB claims timed for the cross-encoder-only latency (laptop)
+  # Simulated small host: the process is pinned to these logical CPUs (one physical core with SMT,
+  # like an x86 cloud "2 vCPU") and given that many threads. Only an approximation: clock speed,
+  # memory bandwidth and ARM hosts differ, so M3 re-measures on the real host.
+  two_vcpu: {cpus: [0, 1], messages: 20, kb_claims: 10}
+  # Proposal: the setting with the lowest simulated-2-vCPU median latency per message that meets
+  # every limit below (ties go to max_length 512, where the relevance floor was tuned).
+  rule: {max_lost_demo: 0, max_lost_relevant: 1, max_verdict_changes: 3}

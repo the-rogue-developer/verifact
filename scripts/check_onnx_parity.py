@@ -227,7 +227,10 @@ def end_to_end(cfg: dict, threads: int, claims: list[str], selected: dict) -> di
     if selected["reranker"] != "pytorch":
         models["reranker"] = OnnxCrossEncoder(onnx["reranker"]["dir"], selected["reranker"], threads=threads)
     onnx_results = run(**models)
+    retrieval = pipeline_cfg["retrieval"]
     return {"messages": len(claims), "selected": selected,
+            "retrieval": {key: retrieval.get(key) for key in ("candidates", "rerank_depth", "reranker_max_length",
+                                                              "min_rerank_score")},
             "verdict_changes": sum(a[0] != b[0] for a, b in zip(reference, onnx_results)),
             "claim_label_changes": sum(a[1] != b[1] for a, b in zip(reference, onnx_results))}
 
@@ -250,6 +253,11 @@ def main(argv: list[str] | None = None) -> dict:
     out = Path(cfg["parity"]["output"])
     partial = out.with_suffix(".partial.json")
     done = json.loads(partial.read_text(encoding="utf-8")) if partial.exists() else {}
+    if not done and out.exists():
+        # The committed report also holds finished stages. The verifier and re-ranker stages score
+        # fixed pairs, so a retrieval change (e.g. rerank_depth) only needs --stages end_to_end.
+        previous = json.loads(out.read_text(encoding="utf-8"))
+        done = {name: previous[name] for name in ("verifier", "reranker", "end_to_end") if name in previous}
 
     def stage(name, run, valid=lambda result: True):
         if name in args.stages or name not in done or not valid(done[name]):
@@ -273,9 +281,13 @@ def main(argv: list[str] | None = None) -> dict:
     report = {"config": args.config, "threads": threads, "gates": cfg["parity"]["gates"],
               "verifier": verifier, "reranker": reranker, "selected": selected, "selection": choice,
               "end_to_end": stage("end_to_end", lambda: end_to_end(cfg, threads, claims, selected),
-                                  valid=lambda result: result["selected"] == selected)}
+                                  valid=lambda result: result["selected"] == selected
+                                  and result.get("retrieval") == {key: cfg["pipeline"]["retrieval"].get(key) for key in
+                                                                  ("candidates", "rerank_depth", "reranker_max_length",
+                                                                   "min_rerank_score")})}
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=1), encoding="utf-8")
+    partial.unlink(missing_ok=True)          # the finished stages now live in the report itself
     print(json.dumps({"selection": choice, "end_to_end": report["end_to_end"]}))
     return report
 

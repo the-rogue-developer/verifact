@@ -22,6 +22,13 @@ from .aggregate import (NO_RELEVANT_EVIDENCE, ClaimVerdict, EvidenceJudgement, M
                         aggregate_claim, aggregate_message)
 
 
+class DeadlineExceeded(Exception):
+    """Raised by a checkpoint when the request has already timed out: the rest of the work is dropped."""
+
+
+Checkpoint = Callable[[str], None]
+
+
 class SearchFn(Protocol):
     def search(self, query: str, k: int = 5) -> list[dict]: ...
 
@@ -64,7 +71,12 @@ class VeriFactPipeline:
         self.translator = translator
         self.s = settings or PipelineSettings()
 
-    def verify(self, message: str) -> MessageVerdict:
+    def verify(self, message: str, checkpoint: Checkpoint | None = None) -> MessageVerdict:
+        """checkpoint: optional; called with a stage name between stages (before each claim's
+        retrieval, before re-ranking, before verification). The API passes one that raises
+        DeadlineExceeded once the request has timed out, so a request whose client already got
+        a 504 stops using an inference slot at the next stage instead of running to the end."""
+        check = checkpoint or (lambda stage: None)
         text = clean_text(message)
         lang = detect_language(text)
         if self.translator is not None and lang != "en":
@@ -73,7 +85,11 @@ class VeriFactPipeline:
 
         claim_verdicts = []
         for claim in claims:
-            passages = self.retriever.search(claim, k=self.s.top_k_evidence)
+            check("retrieval")
+            if checkpoint is None:      # retrievers used in tests/ablations need not accept a checkpoint
+                passages = self.retriever.search(claim, k=self.s.top_k_evidence)
+            else:
+                passages = self.retriever.search(claim, k=self.s.top_k_evidence, checkpoint=checkpoint)
             retrieved_passages = None
             if self.s.min_rerank_score is not None:
                 retrieved_passages = passages
@@ -82,6 +98,7 @@ class VeriFactPipeline:
                     claim_verdicts.append(ClaimVerdict(claim, NEI, 0.0, reason=NO_RELEVANT_EVIDENCE,
                                                         retrieved_passages=retrieved_passages))
                     continue
+            check("verification")
             probs = self.verifier.predict([claim] * len(passages),
                                           [passage_text(p) for p in passages])
             judgements = [EvidenceJudgement(p, pr) for p, pr in zip(passages, probs)]

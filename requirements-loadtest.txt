@@ -1,0 +1,2 @@
+# Load testing only (heavy: gevent); not needed to serve.
+locust>=2.24

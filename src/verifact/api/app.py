@@ -1,0 +1,186 @@
+"""VeriFact HTTP API (Phase 3, M1).
+
+    uvicorn verifact.api.app:app --host 0.0.0.0 --port 8000 --no-access-log
+
+Behind a reverse proxy (M3, Caddy) add ``--proxy-headers --forwarded-allow-ips <proxy IP>``:
+uvicorn then takes the client address from X-Forwarded-For, but only from that proxy,
+so the per-IP limits see real clients and a client can't fake its address.
+(--no-access-log: our own request log line replaces uvicorn's.)
+
+Environment (secrets only ever come from here, never from git):
+    VERIFACT_SERVING_CONFIG   config file (default configs/serving.yaml)
+    VERIFACT_SET              overrides, "key=value;key=value"
+    REDIS_URL                 verdict cache + rate-limit counters (unset: in-process)
+    VERIFACT_API_KEY_HASHES   comma-separated SHA-256 hashes of trusted-client keys
+    GIT_SHA                   reported by /version (baked into the image in M2)
+    HF_TOKEN, HF_HOME         private model bundle download and its cache
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import threading
+import time
+import uuid
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+
+from fastapi import FastAPI, Header, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from .. import __version__
+from ..preprocess.clean import clean_text
+from ..serving.loader import check_serving_config, load_serving, load_serving_config
+from .cache import make_cache
+from .limits import BodySizeLimit, InvalidApiKey, RateLimiter, identify, parse_key_hashes
+from .logs import configure_logging, event
+from .schemas import ErrorBody, Health, Version, VerifyRequest, VerifyResponse
+from .service import Busy, VerifyService
+
+log = logging.getLogger("verifact.api")
+
+
+def _error(status: int, detail: str, request: Request, headers: dict | None = None) -> JSONResponse:
+    return JSONResponse({"detail": detail, "request_id": getattr(request.state, "request_id", None)},
+                        status_code=status, headers=headers)
+
+
+def create_app(config_path: str | None = None, overrides: list[str] | None = None, *, loader=None,
+               env: dict | None = None) -> FastAPI:
+    """loader(cfg) -> serving.loader.Loaded; tests pass a fake one. env defaults to os.environ."""
+    env = os.environ if env is None else env
+    config_path = config_path or env.get("VERIFACT_SERVING_CONFIG", "configs/serving.yaml")
+    overrides = list(overrides or []) + [item for item in env.get("VERIFACT_SET", "").split(";") if item.strip()]
+    cfg = load_serving_config(config_path, overrides)
+    check_serving_config(cfg)        # cheap; a misconfigured server never starts
+    api_cfg, serving = cfg["api"], cfg["serving"]
+    configure_logging(api_cfg.get("log_level", "INFO"))
+    key_hashes = parse_key_hashes(env.get("VERIFACT_API_KEY_HASHES"))
+    redis_url = env.get("REDIS_URL") or None
+    cache = make_cache(cfg["cache"], redis_url)
+    limiter = RateLimiter(api_cfg["rate_limits"], redis_url or "memory://")
+    loader = loader or load_serving
+    started = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    state = {"status": "loading", "error": None, "service": None, "info": {}}
+    ready = threading.Event()
+
+    def load() -> None:
+        began = time.perf_counter()
+        try:
+            loaded = loader(cfg)
+            state["service"] = VerifyService(loaded.pipeline, loaded.info, cache, serving)
+            state["info"] = loaded.info
+            state["status"] = "ok"
+            event(log, "models_loaded", seconds=round(time.perf_counter() - began, 1),
+                  backend=f"{loaded.info.get('verifier_backend')}/{loaded.info.get('reranker_backend')}",
+                  threads=loaded.info.get("threads_per_request"), workers=loaded.info.get("max_concurrent_inference"),
+                  cache_backend=cache.kind, passages=loaded.info.get("corpus_passages"))
+        except Exception as error:  # noqa: BLE001 - report the type only; see logs.py
+            state["status"], state["error"] = "failed", type(error).__name__
+            event(log, "model_load_failed", logging.ERROR, error=type(error).__name__)
+            if serving.get("exit_on_load_failure", True):
+                logging.shutdown()
+                os._exit(1)
+        finally:
+            ready.set()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        threading.Thread(target=load, name="verifact-load", daemon=True).start()
+        yield
+        if state["service"] is not None:
+            state["service"].shutdown()
+
+    app = FastAPI(title="VeriFact API", version=__version__, lifespan=lifespan,
+                  description="Evidence-based checking of English, Hindi and Hinglish messages. Each claim is "
+                              "checked against retrieved Wikipedia evidence by a fine-tuned NLI verifier.")
+    app.state.ready = ready
+    app.state.verifact = state
+
+    @app.middleware("http")
+    async def request_log(request: Request, call_next):
+        request.state.request_id = uuid.uuid4().hex
+        request.state.fields = {}
+        request.state.started = time.perf_counter()
+        response = await call_next(request)
+        latency = round((time.perf_counter() - request.state.started) * 1000, 1)
+        response.headers["X-Request-ID"] = request.state.request_id
+        event(log, "request", request_id=request.state.request_id, method=request.method, path=request.url.path,
+              status=response.status_code, latency_ms=latency, **request.state.fields)
+        return response
+
+    if api_cfg.get("cors_origins"):
+        app.add_middleware(CORSMiddleware, allow_origins=list(api_cfg["cors_origins"]), allow_methods=["GET", "POST"],
+                           allow_headers=["Content-Type", "X-API-Key"], expose_headers=["X-Request-ID"])
+    app.add_middleware(BodySizeLimit, max_bytes=int(api_cfg["max_body_bytes"]))
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, error: RequestValidationError):
+        # The default 422 body echoes the submitted text back; this one lists only what was wrong.
+        problems = [{"loc": list(item.get("loc", [])), "msg": item.get("msg"), "type": item.get("type")}
+                    for item in error.errors()]
+        return JSONResponse({"detail": problems, "request_id": getattr(request.state, "request_id", None)},
+                            status_code=422)
+
+    errors = {code: {"model": ErrorBody} for code in (401, 413, 422, 429, 500, 503, 504)}
+
+    @app.post("/verify", response_model=VerifyResponse, responses=errors, summary="Check a message")
+    async def verify(body: VerifyRequest, request: Request,
+                     x_api_key: str | None = Header(None, description="Trusted clients only")):
+        try:
+            client = identify(x_api_key, request.client.host if request.client else None, key_hashes)
+        except InvalidApiKey:
+            return _error(401, "invalid API key", request)
+        request.state.fields["client"] = client.tier
+        allowed, retry_after, rule = limiter.check(client)
+        if not allowed:
+            request.state.fields["limit"] = rule
+            return _error(429, "rate limit exceeded", request, {"Retry-After": str(retry_after)})
+        cleaned = clean_text(body.text)
+        if not cleaned:
+            return _error(422, "the message has no text left after cleaning", request)
+        if len(cleaned) > int(api_cfg["max_chars"]):
+            return _error(422, f"the message is longer than {api_cfg['max_chars']} characters", request)
+        service = state["service"]
+        if service is None:
+            return _error(503, f"service is {state['status']}", request, {"Retry-After": "10"})
+        try:
+            result, cached = await service.verify(body.text, body.include_retrieved)
+        except Busy:
+            return _error(503, "too many requests in progress", request, {"Retry-After": "2"})
+        except asyncio.TimeoutError:
+            return _error(504, "verification timed out", request)
+        except Exception as error:  # noqa: BLE001 - never let the traceback (or its input) reach a log or client
+            request.state.fields["error"] = type(error).__name__
+            return _error(500, "internal error", request)
+        request.state.fields.update(verdict=result["verdict"], language=result["language"],
+                                    claims=len(result["claims"]), cache="hit" if cached else "miss",
+                                    backend=f"{result['model']['verifier_backend']}/{result['model']['reranker_backend']}")
+        latency = round((time.perf_counter() - request.state.started) * 1000, 1)
+        return {**result, "request_id": request.state.request_id, "cached": cached, "latency_ms": latency}
+
+    @app.get("/health", response_model=Health, responses={503: {"model": Health}}, summary="Readiness")
+    async def health():
+        reachable = await asyncio.to_thread(cache.ping)
+        body = {"status": state["status"], "cache": cache.kind, "cache_reachable": reachable, "error": state["error"]}
+        return JSONResponse(body, status_code=200 if state["status"] == "ok" else 503)
+
+    @app.get("/version", response_model=Version, summary="Code and model versions")
+    async def version():
+        return {"app_version": __version__, "git_sha": env.get("GIT_SHA"), "model": state["info"],
+                "started_at": started}
+
+    return app
+
+
+def __getattr__(name: str):
+    # `uvicorn verifact.api.app:app` builds the app on first access, not at import time,
+    # so importing this module (tests, export_openapi.py) doesn't read the config.
+    if name == "app":
+        globals()["app"] = create_app()
+        return globals()["app"]
+    raise AttributeError(name)

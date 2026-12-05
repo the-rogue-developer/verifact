@@ -23,10 +23,14 @@ Encoder = Callable[[list[str]], np.ndarray]
 
 
 def sentence_transformer_encoder(model_name: str, device: str | None = None,
-                                 batch_size: int = 64) -> Encoder:
+                                 batch_size: int = 64, revision: str | None = None,
+                                 cache_dir: str | None = None) -> Encoder:
     from sentence_transformers import SentenceTransformer
 
-    model = SentenceTransformer(model_name, device=device)
+    options = {"revision": revision} if revision else {}
+    if cache_dir:
+        options["cache_folder"] = cache_dir
+    model = SentenceTransformer(model_name, device=device, **options)
 
     def encode(texts: list[str]) -> np.ndarray:
         return model.encode(texts, batch_size=batch_size, normalize_embeddings=True,

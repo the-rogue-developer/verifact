@@ -1,0 +1,85 @@
+# Serving the VeriFact API (Phase 3, M1)
+
+## Endpoints
+| Method | Path | What it does |
+|---|---|---|
+| POST | `/verify` | `{"text": "...", "include_retrieved": false}` → the verdict, the per-claim results with evidence (source, URL, licence, scores), the model versions, `cached` and `latency_ms` |
+| GET | `/health` | 200 `{"status": "ok", ...}` once the models are loaded; 503 while loading or after a failure |
+| GET | `/version` | App version, git commit, verifier fingerprint, backends, corpus and config hashes |
+| GET | `/docs`, `/openapi.json` | Interactive docs and the spec. A copy is kept in [`openapi.json`](openapi.json) (`python scripts/export_openapi.py`) |
+
+Errors: 401 bad API key · 413 body > 16 KB · 422 invalid or > 2,000 characters after
+cleaning · 429 rate limit (with `Retry-After`) · 503 loading or overloaded · 504 timeout.
+
+## Run it locally
+```bash
+pip install -r requirements.txt -r requirements-serving.txt
+python scripts/export_onnx.py          # -> artifacts/onnx/{verifier,reranker}/ (+ export_manifest.json)
+python scripts/check_onnx_parity.py    # -> results/serving/onnx_parity.json (pre-registered gates)
+# optional, for the shared cache and rate-limit counters (otherwise in-process):
+docker run -d -p 6379:6379 redis:7-alpine && set REDIS_URL=redis://localhost:6379/0
+set PYTHONPATH=src
+uvicorn verifact.api.app:app --port 8000 --no-access-log     # http://localhost:8000/docs
+curl -X POST localhost:8000/verify -H "content-type: application/json" -d "{\"text\": \"Ranchi is the capital of Bihar.\"}"
+```
+Load test (starts the server itself for each backend and cache mode):
+```bash
+pip install -r requirements-loadtest.txt
+python scripts/run_loadtest.py --label laptop     # -> results/serving/loadtest_laptop.json
+```
+
+## Design notes (why it is built this way)
+- **Two backends, one interface.**
+  - `OnnxVerifier` and `OnnxCrossEncoder` have the same methods as the PyTorch classes.
+  - `serving.backend: auto` uses ONNX when its files load, and falls back to PyTorch otherwise.
+  - Both backends share one tokenisation function (`models.classifier.encode`), so any difference between them comes from the model maths alone.
+- **Exports are tied to the model.**
+  - Each export records the source model's fingerprint, which is the one `trained.json` holds.
+  - The server refuses an export made from a different model than `verifier.sha256` names.
+  - It also refuses a re-ranker export whose model or revision differs from the config.
+- **Quantisation profile.** Dynamic int8 quantisation of every mDeBERTa MatMul changed 69% of labels. The causes are activation outliers in the feed-forward layers and int8 saturation on AVX2 CPUs. ONNX Runtime's documented fix for saturation, `reduce_range=True` (7-bit weights), still left only 55% of labels unchanged across all layers, so saturation is not the whole story. The verifier's int8 file therefore quantises only the embeddings and the attention-output layers.
+- **Choosing int8 or fp32.** `scripts/check_onnx_parity.py` applies fixed, pre-registered gates first, then measured latency:
+  - int8 is served only if every int8 gate passes **and** it is at least 15% faster than fp32 ONNX at the production batch shape;
+  - otherwise fp32 ONNX is served. It gives the trained model's exact probabilities, and memory is not a constraint on a 16 GB host.
+  - the chosen ONNX file must also be faster than PyTorch, or that model stays on PyTorch (`variant: pytorch`).
+  - On the laptop this chose **ONNX fp32 for the verifier** (16% faster than PyTorch; int8 only 3% faster than fp32) and **PyTorch for the cross-encoder**. There, int8 failed the floor-flip gate, and ONNX fp32 was about 60% slower than PyTorch on 50 pairs of up to 512 tokens. Sorting batches by length and ONNX Runtime's transformer optimiser did not close the gap: the optimiser found no attention pattern to fuse in the TorchScript graph. PyTorch's fused (SDPA) attention is the likely reason for its lead on long inputs, but that is not verified.
+  - Dynamic int8 sets its activation scale per batch, so an int8 score depends on the other pairs in its batch. Reordering batches moved the cross-encoder's floor flips from 0.45% to 0.58%. fp32 is unaffected.
+  - The report's macro-F1 averages only over labels present in each set. test_time has no NOT ENOUGH INFO rows.
+  - The models are loaded one at a time to keep peak memory low.
+- **CPU budget.**
+  - At most `max_concurrent_inference` requests run at once.
+  - Each has `threads` = vCPUs / max_concurrent_inference: its own ONNX session from a pool, and `torch.set_num_threads` for the dense encoder.
+  - Running requests therefore never oversubscribe the cores.
+  - Up to `max_queue` requests may wait; more get 503 straight away, with `Retry-After`.
+- **Timeouts free their slot.** A request that passes `request_timeout_s` gets 504.
+  - Its thread can't be killed, so the pipeline calls a checkpoint between stages: before each claim's retrieval, before re-ranking, and before verification.
+  - Past the deadline the checkpoint raises `DeadlineExceeded`, and the remaining work is dropped.
+  - A request that waited in the queue past its deadline never starts.
+  - Without this, the first load test's timed-out requests kept holding slots, and the queue filled with instant 503s.
+- **Latency (laptop, 12 vCPUs).** Uncached: about 7.5 s p50 / 9.2 s p95 at 2 concurrent requests. Cached: at most 16 ms p95. See `RESULTS.md`.
+  - The re-ranker (50 candidates of up to 512 tokens per claim) dominates.
+  - These numbers are to be re-measured on the M3 host; on 2–4 vCPUs expect much worse.
+- **Cache.**
+  - The key is `sha256(clean_text(message), model key)`. The pipeline's first step is `clean_text`, so equal keys always mean equal verdicts.
+  - The model key (verifier fingerprint, backends, config hash) means a model or threshold change never serves an old verdict.
+  - The TTL is 24 h.
+  - A Redis failure counts as a miss, never as an error.
+- **Rate limits.**
+  - Anonymous clients: 10/min and 200/day per IP.
+  - Trusted clients send `X-API-Key` and get their own higher limit.
+  - The server holds only SHA-256 hashes of the keys (`VERIFACT_API_KEY_HASHES`).
+  - If the limit store is down, requests are allowed through.
+- **Privacy.**
+  - Logs are JSON lines with whitelisted fields only: request id, path, status, latency, verdict, language, number of claims, cache hit/miss, backend, client tier.
+  - The message text and extracted claims are never logged.
+  - Exceptions are logged by type only.
+  - The 422 body does not echo the input.
+  - PII scrubbing for stored data comes in M4.
+- **Deployment rules enforced at startup.**
+  - The relevance floor must be on.
+  - The corpus may only hold `allowed_sources` (Wikipedia and demo text), so collected fact-check article text can't be served.
+  - A model bundle must be pinned to a full commit hash.
+- **Models on a server (M2/M3).**
+  - `serving.bundle` names a private Hugging Face model repo and revision. It is downloaded with `HF_TOKEN` into `HF_HOME`, which should be a persistent volume.
+  - No weights go in the image.
+  - In a container, set `serving.threads` explicitly: Python sees the host's CPU count, not the container's quota.

@@ -13,7 +13,10 @@ from ..retrieval.hybrid import CrossEncoderReranker, HybridRetriever
 from .pipeline import PipelineSettings, VeriFactPipeline
 
 
-def build_retriever(cfg: dict, passages: list[dict] | None = None) -> HybridRetriever:
+def build_retriever(cfg: dict, passages: list[dict] | None = None, reranker=None,
+                    cache_dir: str | None = None) -> HybridRetriever:
+    """reranker: inject one (e.g. the ONNX re-ranker); None builds the PyTorch cross-encoder
+    when retrieval.use_reranker is on. cache_dir: where Hub models are downloaded."""
     rcfg = cfg["retrieval"]
     passages = passages if passages is not None else load_corpus(rcfg["corpus"])
     index_dir = Path(rcfg.get("index_dir", "artifacts/index"))
@@ -28,7 +31,8 @@ def build_retriever(cfg: dict, passages: list[dict] | None = None) -> HybridRetr
     if rcfg.get("use_dense", True):
         from ..retrieval.dense import DenseRetriever, sentence_transformer_encoder
 
-        enc = sentence_transformer_encoder(rcfg["dense_model"])
+        enc = sentence_transformer_encoder(rcfg["dense_model"], revision=rcfg.get("dense_revision"),
+                                           cache_dir=cache_dir)
         qp, pp = rcfg.get("query_prefix", "query: "), rcfg.get("passage_prefix", "passage: ")
         faiss_path = index_dir / "dense.faiss"
         retrievers.append(DenseRetriever.load(faiss_path, passages, enc, qp, pp) if faiss_path.exists()
@@ -38,13 +42,19 @@ def build_retriever(cfg: dict, passages: list[dict] | None = None) -> HybridRetr
     if not retrievers:
         raise ValueError("Enable at least one of use_bm25 / use_dense")
 
-    reranker = (CrossEncoderReranker(rcfg["reranker_model"], revision=rcfg.get("reranker_revision"))
-                if rcfg.get("use_reranker") else None)
+    if not rcfg.get("use_reranker"):
+        reranker = None
+    elif reranker is None:
+        reranker = CrossEncoderReranker(rcfg["reranker_model"], revision=rcfg.get("reranker_revision"),
+                                        cache_dir=cache_dir)
     return HybridRetriever(passages, retrievers, weights, reranker,
                            candidates=rcfg.get("candidates", 50))
 
 
-def build_pipeline(cfg: dict) -> VeriFactPipeline:
+def build_pipeline(cfg: dict, *, verifier=None, reranker=None, passages: list[dict] | None = None,
+                   cache_dir: str | None = None) -> VeriFactPipeline:
+    """verifier / reranker: inject other backends (the API passes the ONNX ones); None
+    builds the PyTorch models named in the config."""
     from ..models.classifier import TextClassifier, Verifier
 
     retrieval = cfg["retrieval"]
@@ -54,8 +64,8 @@ def build_pipeline(cfg: dict) -> VeriFactPipeline:
             raise ValueError("retrieval.min_rerank_score must be a finite number or null")
         if not retrieval.get("use_reranker"):
             raise ValueError("retrieval.min_rerank_score requires retrieval.use_reranker: true")
-    retriever = build_retriever(cfg)
-    verifier = Verifier(cfg["verifier"]["model_dir"])
+    retriever = build_retriever(cfg, passages, reranker=reranker, cache_dir=cache_dir)
+    verifier = verifier if verifier is not None else Verifier(cfg["verifier"]["model_dir"])
 
     extractor = ClaimExtractor(max_claims=cfg.get("claims", {}).get("max_claims", 5))
     cd = cfg.get("claim_detector") or {}

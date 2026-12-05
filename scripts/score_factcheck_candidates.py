@@ -28,8 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from verifact.config import load_config  # noqa: E402
-from verifact.experiments.factcheck_nli import (IndependentScorer, candidate_rows, merge_scores,  # noqa: E402
-                                                screen_reviews)
+from verifact.experiments.factcheck_nli import IndependentScorer, candidate_rows, merge_scores, screen_reviews  # noqa: E402
 
 
 def main(argv: list[str] | None = None):

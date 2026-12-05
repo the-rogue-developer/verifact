@@ -1,0 +1,29 @@
+{
+ "runs": [
+  {
+   "start": "cold",
+   "seconds_to_healthy": 4182.1,
+   "resumed": true,
+   "models_loaded_seconds": 4176.5,
+   "hf_cache_gb": 3.08
+  },
+  {
+   "start": "warm",
+   "seconds_to_healthy": 35.4,
+   "models_loaded_seconds": 27.9,
+   "hf_cache_gb": 3.08
+  }
+ ],
+ "verify": {
+  "status": 200,
+  "verdict": "TRUE",
+  "latency_ms": 5968.6,
+  "backend": "onnx-fp32/pytorch"
+ },
+ "version": {
+  "git_sha": "cb59ee226dae055f0b73509b6e5974395f8e3ae4",
+  "verifier_sha256": "d04da90d624b721615a8a48328811ffbf0435afae7316a062dffd1b6338d0f74",
+  "corpus_passages": 1781
+ },
+ "note": "Download speed depends on the network; the warm start is the number that repeats."
+}

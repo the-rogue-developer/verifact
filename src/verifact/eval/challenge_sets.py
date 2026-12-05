@@ -31,8 +31,13 @@ from collections import Counter, defaultdict
 from ..data.debias_patterns import CueFinder, restates_then_debunks
 from ..data.factcheck_reasoning import _topic_words, contains_negation
 from ..data.numbers import find_numbers, perturb_claim, rewrite_claim, string_rule, value_rule
-from ..experiments.factcheck_nli import (claim_overlap, copy_similarity, overlap_features, screen_reviews,
-                                         unsupported_share)
+from ..experiments.factcheck_nli import (
+    claim_overlap,
+    copy_similarity,
+    overlap_features,
+    screen_reviews,
+    unsupported_share,
+)
 from ..experiments.factcheck_rehearsal import _scores, article_key, overlap_distribution, passage_hash
 from ..experiments.training_data import claim_key, claim_keys
 from ..labels import NEI, REFUTES, SUPPORTS

@@ -9,7 +9,8 @@ so the per-IP limits see real clients and a client can't fake its address.
 
 Environment (secrets only ever come from here, never from git):
     VERIFACT_SERVING_CONFIG   config file (default configs/serving.yaml)
-    VERIFACT_SET              overrides, "key=value;key=value"
+    VERIFACT_IMAGE_SET        overrides set by the Docker image (the model bundle pin)
+    VERIFACT_SET              overrides, "key=value;key=value"; applied after VERIFACT_IMAGE_SET
     REDIS_URL                 verdict cache + rate-limit counters (unset: in-process)
     VERIFACT_API_KEY_HASHES   comma-separated SHA-256 hashes of trusted-client keys
     GIT_SHA                   reported by /version (baked into the image in M2)
@@ -38,7 +39,7 @@ from ..serving.loader import check_serving_config, load_serving, load_serving_co
 from .cache import make_cache
 from .limits import BodySizeLimit, InvalidApiKey, RateLimiter, identify, parse_key_hashes
 from .logs import configure_logging, event
-from .schemas import ErrorBody, Health, Version, VerifyRequest, VerifyResponse
+from .schemas import ErrorBody, Health, VerifyRequest, VerifyResponse, Version
 from .service import Busy, VerifyService
 
 log = logging.getLogger("verifact.api")
@@ -49,12 +50,19 @@ def _error(status: int, detail: str, request: Request, headers: dict | None = No
                         status_code=status, headers=headers)
 
 
+def env_overrides(env) -> list[str]:
+    """VERIFACT_IMAGE_SET (baked into the Docker image), then VERIFACT_SET (the deployment's); later wins."""
+    return [item for name in ("VERIFACT_IMAGE_SET", "VERIFACT_SET")
+            for item in env.get(name, "").split(";") if item.strip()]
+
+
 def create_app(config_path: str | None = None, overrides: list[str] | None = None, *, loader=None,
                env: dict | None = None) -> FastAPI:
     """loader(cfg) -> serving.loader.Loaded; tests pass a fake one. env defaults to os.environ."""
     env = os.environ if env is None else env
     config_path = config_path or env.get("VERIFACT_SERVING_CONFIG", "configs/serving.yaml")
-    overrides = list(overrides or []) + [item for item in env.get("VERIFACT_SET", "").split(";") if item.strip()]
+    # The image's own settings (the model bundle pin) first, so a deployment's VERIFACT_SET can still change them.
+    overrides = list(overrides or []) + env_overrides(env)
     cfg = load_serving_config(config_path, overrides)
     check_serving_config(cfg)        # cheap; a misconfigured server never starts
     api_cfg, serving = cfg["api"], cfg["serving"]

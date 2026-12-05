@@ -10,16 +10,23 @@ Every component is injected, so you can swap models or run ablations
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable, Protocol
+from typing import Protocol
 
 from ..labels import NEI
 from ..preprocess.claims import ClaimExtractor
 from ..preprocess.clean import clean_text
 from ..preprocess.langid import detect_language
 from ..retrieval.corpus import passage_text
-from .aggregate import (NO_RELEVANT_EVIDENCE, ClaimVerdict, EvidenceJudgement, MessageVerdict,
-                        aggregate_claim, aggregate_message)
+from .aggregate import (
+    NO_RELEVANT_EVIDENCE,
+    ClaimVerdict,
+    EvidenceJudgement,
+    MessageVerdict,
+    aggregate_claim,
+    aggregate_message,
+)
 
 
 class DeadlineExceeded(Exception):

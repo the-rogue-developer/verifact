@@ -1,8 +1,16 @@
 import pytest
 
-from verifact.experiments.factcheck_spotcheck import (anchors, export_spotcheck, grounded_rate, missing_anchors,
-                                                      read_sheet, rule_effects, stricter_rules, wilson_interval,
-                                                      write_sheet)
+from verifact.experiments.factcheck_spotcheck import (
+    anchors,
+    export_spotcheck,
+    grounded_rate,
+    missing_anchors,
+    read_sheet,
+    rule_effects,
+    stricter_rules,
+    wilson_interval,
+    write_sheet,
+)
 from verifact.labels import REFUTES, SUPPORTS
 
 

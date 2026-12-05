@@ -7,8 +7,6 @@ import unicodedata
 from collections import Counter, defaultdict
 from difflib import SequenceMatcher
 
-from ..preprocess.langid import detect_language
-
 
 class ArticleRejected(Exception):
     """A short, safe-to-report reason for excluding a review."""

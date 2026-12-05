@@ -25,11 +25,22 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from verifact.config import load_config  # noqa: E402
-from verifact.eval.challenge_sets import (SETS, affirmative_pairs, article_meta, balance,  # noqa: E402
-                                          contrastive_pattern_pairs,
-                                          language_group, leak_audit, numeric_pairs, pattern_filters,
-                                          same_topic_pairs, select_pattern_pairs, set_baselines, spotcheck_rows,
-                                          tag_negation)
+from verifact.eval.challenge_sets import (  # noqa: E402
+    SETS,
+    affirmative_pairs,
+    article_meta,
+    balance,
+    contrastive_pattern_pairs,
+    language_group,
+    leak_audit,
+    numeric_pairs,
+    pattern_filters,
+    same_topic_pairs,
+    select_pattern_pairs,
+    set_baselines,
+    spotcheck_rows,
+    tag_negation,
+)
 from verifact.experiments.factcheck_data import read_references  # noqa: E402
 from verifact.experiments.factcheck_nli import IndependentScorer, candidate_rows  # noqa: E402
 from verifact.experiments.factcheck_rehearsal import ARM_FILES, article_key, passage_hash  # noqa: E402

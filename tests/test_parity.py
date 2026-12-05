@@ -2,7 +2,7 @@
 
 import pytest
 
-from verifact.labels import NLI_LABELS, NEI, REFUTES, SUPPORTS
+from verifact.labels import NEI, NLI_LABELS, REFUTES, SUPPORTS
 from verifact.serving.parity import macro_f1, median_ms, present_labels, select_variant, spearman
 
 PASS = {"int8_label_agreement": True, "int8_macro_f1_drop": True}

@@ -7,8 +7,8 @@ from unittest.mock import Mock
 import pytest
 
 from verifact.eval.relevance import fever_pairs, tune_floor
-from verifact.labels import REFUTES, SUPPORTS
 from verifact.io import write_jsonl
+from verifact.labels import REFUTES, SUPPORTS
 from verifact.pipeline.pipeline import VeriFactPipeline
 
 ROOT = Path(__file__).resolve().parents[1]

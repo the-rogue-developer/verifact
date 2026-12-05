@@ -1,12 +1,12 @@
-from pathlib import Path
 import shutil
+from pathlib import Path
 
 import pytest
 import torch
 from safetensors import safe_open
 
-from verifact.experiments.checkpoints import CheckpointStore, check_disk
 from verifact.experiments import kaggle_storage
+from verifact.experiments.checkpoints import CheckpointStore, check_disk
 from verifact.models.train_classifier import train
 
 

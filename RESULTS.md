@@ -769,6 +769,57 @@ capital of Bihar", which is false):
 - **Known limitation of the frozen verifier:** for a Hindi claim that names the wrong state, it says
   SUPPORTS to passages naming the right one.
 
+## Container image (Task 3.2, M2)
+
+Measured 2026-12-05/06 on the laptop (Docker Desktop 29.10, WSL2 VM with 12 vCPUs, 8 GB). The image
+was built from the M2 working tree (its `GIT_SHA` label is the base commit, `cb59ee2`) and serves bundle
+`ritikesh666/verifact-models@c6f0a58`. Files: `results/serving/image_check_{amd64,arm64}.json`,
+`docker_start.json`, `arm64_emulation.json`.
+
+| | amd64 | arm64 |
+|---|---|---|
+| Image size (uncompressed / compressed) | 2.15 GiB / 506 MB | 1.97 GiB |
+| Build time, no cache | 5.1 min | 16.6 min (QEMU emulation) |
+| No-secrets check (`scripts/check_image.py`) | pass: 42,796 files, no findings | pass: 43,001 files, no findings |
+| Runs as | uid 10001 (`verifact`) | uid 10001 |
+
+- **What the size is.** CPU torch is 809 MB of the 1.6 GB virtualenv; transformers, scipy (a
+  sentence-transformers dependency), onnxruntime and sympy (a torch dependency) are the next 0.4 GB.
+  Using the PyTorch CPU index instead of PyPI keeps the CUDA libraries (several GB) out.
+- **No secrets.** The check searched every file, the image config and the layer history for the exact
+  HF_TOKEN values (the read-only one in `.env` and the one in the shell), for token-shaped strings
+  and for model, data and key files. It also checked the running container's environment, and the
+  container log was searched for both values. HF_TOKEN reaches the container only as
+  `/run/secrets/hf_token`.
+  - Rule refinements found by the first run: library sample models (`onnxruntime/datasets/*.onnx`) and
+    certifi's public CA bundle are not our files. transformers ships a token-shaped string on purpose,
+    for Hugging Face's sandboxed CI Hub, in `testing_utils.py`; only that file is excused.
+
+**Start times** (amd64; `scripts/measure_container_start.py`):
+
+| Start | Time to `/health` 200 | Model loading (server log) | Cache volume |
+|---|---|---|---|
+| Cold: empty `hf-cache` volume, downloads everything | 69.7 min | 69.6 min | 3.08 GB |
+| Warm: `docker compose restart api` | **35.4 s** | 27.9 s | 3.08 GB |
+
+- The cold start is the network, not the image. The 16 small bundle files took 7.5 min. Then the
+  Hub's xet client fetched the 1.1 GB ONNX verifier at about 0.4 MB/s, with chunk transfers failing
+  and being retried, while a plain HTTPS download on the same link ran at 3.7 MB/s. A server with a
+  normal data-centre link should take minutes; M3 re-measures it there. It happens once per volume.
+- **Only the configured files were downloaded:** the corpus, the index, the PyTorch verifier (the
+  `auto` fallback) and the fp32 ONNX verifier. The int8 files and the ONNX re-ranker (about 1.1 GB)
+  were skipped. The e5 encoder and the cross-encoder came from their public repos at the pinned
+  revisions.
+- After the warm start, `/verify` on "Ranchi is the capital of Jharkhand." took 6.0 s uncached on
+  ONNX fp32 / PyTorch and returned TRUE. That is in line with the M1 numbers.
+
+**arm64 under emulation.** The arm64 image ran under QEMU on the same cache volume (offline) and
+got three messages (English true, English false, Hindi). Verdicts, claim labels and the
+evidence passages and their order were identical to amd64. The largest probability difference was
+6.7e-6 (the fp32 parity gate is 1e-4), and the largest re-rank score difference 1.1e-5. Emulated
+timings (model loading 265 s, 13–16 min per message) say nothing about real ARM hosts. CI builds
+and smoke-tests the image on native arm64 runners.
+
 ## Analysis
 
 ### In-domain: the transformer verifier works

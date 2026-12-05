@@ -19,11 +19,10 @@ from verifact.api.app import create_app  # noqa: E402
 from verifact.api.cache import MemoryCache, cache_key, model_key  # noqa: E402
 from verifact.api.limits import hash_key, parse_key_hashes  # noqa: E402
 from verifact.api.service import Busy, VerifyService  # noqa: E402
-from verifact.pipeline.pipeline import DeadlineExceeded  # noqa: E402
 from verifact.labels import REFUTES  # noqa: E402
 from verifact.pipeline.aggregate import ClaimVerdict, EvidenceJudgement, aggregate_message  # noqa: E402
-from verifact.serving.loader import (Loaded, ServingConfigError, check_corpus_sources,  # noqa: E402
-                                     inference_threads)
+from verifact.pipeline.pipeline import DeadlineExceeded  # noqa: E402
+from verifact.serving.loader import Loaded, ServingConfigError, check_corpus_sources, inference_threads  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRET_TEXT = "Zorblax Quintavius moved the capital of Bihar to Ranchi in 1612."
@@ -209,8 +208,8 @@ def test_logs_never_contain_the_message_or_its_claims(config, capsys):
     out = capsys.readouterr()
     lines = [json.loads(line) for line in out.out.splitlines() if line.startswith("{")]
     requests = [line for line in lines if line["event"] == "request" and line["path"] == "/verify"]
-    assert {line.get("cache") for line in requests} >= {"hit", "miss"} and any(l.get("error") == "ValueError"
-                                                                              for l in requests)
+    assert {line.get("cache") for line in requests} >= {"hit", "miss"} and any(r.get("error") == "ValueError"
+                                                                              for r in requests)
     assert all({"request_id", "latency_ms", "status"} <= set(line) for line in requests)
     for word in ("Zorblax", "Quintavius", "1612"):
         assert word not in out.out and word not in out.err
@@ -330,3 +329,18 @@ def test_a_checkpoint_firing_before_wait_for_is_still_a_timeout():
         service.shutdown()
 
     asyncio.run(scenario())
+
+
+def test_image_settings_apply_first_and_deployment_settings_override_them(config):
+    from verifact.api.app import env_overrides
+
+    pin = "0123456789abcdef0123456789abcdef01234567"
+    env = {"VERIFACT_IMAGE_SET": f"serving.bundle.repo_id=someone/m;serving.bundle.revision={pin}",
+           "VERIFACT_SET": "serving.threads=2;serving.bundle.repo_id=other/m"}
+    assert env_overrides(env) == ["serving.bundle.repo_id=someone/m", f"serving.bundle.revision={pin}",
+                                  "serving.threads=2", "serving.bundle.repo_id=other/m"]
+    app, _ = make_client(config(), env=env)    # passes the startup check: the pin is a full commit hash
+    assert app.state.verifact["status"] == "loading"
+    bad = {"VERIFACT_IMAGE_SET": "serving.bundle.repo_id=someone/m;serving.bundle.revision=main"}
+    with pytest.raises(ServingConfigError, match="commit hash"):
+        make_client(config(), env=bad)

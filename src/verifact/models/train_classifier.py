@@ -66,9 +66,16 @@ def train(cfg: dict, *, run: ExperimentRun | None = None,
           checkpoints: CheckpointStore | None = None) -> dict:
     """Train and evaluate. Returns the dev (and, if given, test) metrics."""
     from datasets import Dataset
-    from transformers import (AutoModelForSequenceClassification, AutoTokenizer,
-                              DataCollatorWithPadding, EarlyStoppingCallback, Trainer,
-                              TrainerCallback, TrainingArguments, set_seed)
+    from transformers import (
+        AutoModelForSequenceClassification,
+        AutoTokenizer,
+        DataCollatorWithPadding,
+        EarlyStoppingCallback,
+        Trainer,
+        TrainerCallback,
+        TrainingArguments,
+        set_seed,
+    )
 
     task, data, tcfg = cfg["task"], cfg["data"], cfg["train"]
     labels = _label_list(cfg)

@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from verifact.experiments.training_data import claim_key as norm, claim_keys  # noqa: E402
+from verifact.experiments.training_data import claim_key as norm  # noqa: E402
 from verifact.io import read_jsonl, write_jsonl  # noqa: E402
 
 

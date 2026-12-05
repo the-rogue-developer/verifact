@@ -1,7 +1,15 @@
 import random
 
-from verifact.data.numbers import (digit_strings, find_numbers, perturb_claim, rewrite_claim, same_value_forms,
-                                   string_rule, value_rule, values)
+from verifact.data.numbers import (
+    digit_strings,
+    find_numbers,
+    perturb_claim,
+    rewrite_claim,
+    same_value_forms,
+    string_rule,
+    value_rule,
+    values,
+)
 from verifact.labels import REFUTES, SUPPORTS
 
 HEDGES = {"before": ["over", "more than", "about", "लगभग"], "after": ["से अधिक", "तक"]}

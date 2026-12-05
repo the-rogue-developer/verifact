@@ -1,0 +1,17 @@
+{
+ "image": "verifact-api:local",
+ "id": "sha256:37c340603f4781b2ad5b71d351ac1a04f5288c6a44da145249e80e93e04b1916",
+ "platform": "linux/amd64",
+ "size_bytes": 2305426581,
+ "size_gb": 2.15,
+ "layers": 8,
+ "user": "verifact",
+ "files_scanned": 42796,
+ "secret_values_checked": [
+  "HF_TOKEN (.env)",
+  "HF_TOKEN (environment)"
+ ],
+ "container_checked": "verifact-api-1",
+ "findings": [],
+ "passed": true
+}

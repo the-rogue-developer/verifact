@@ -208,10 +208,12 @@ Phase 3 goes ahead without Phase 2. Where Phase 3 mentions a Phase 2 component (
   **Restated target** (the planned 3.0 s uncached was not met without changing the frozen pipeline): uncached **~7.5 s p50 / 9.2 s p95 at 2 concurrent requests** on a 12-vCPU laptop; cached **≤ 16 ms p95**. To be re-measured on the deployment host in M3. The free hosts under consideration have 2–4 vCPUs, so uncached latency there will likely be much worse.
 - [x] M1.5 (before M3): make the re-rank depth, a dense-extras union and the cross-encoder `max_length` configurable, and measure the latency and quality trade-off. **Result: 50 / 512 stays.** Every smaller setting loses 4–7 relevant cross-lingual passages (limit 1), which dense retrieval ranks 11–31. The options stay configurable for the M3 host. See `RESULTS.md`, "Re-rank depth (M1.5)".
 
-**3.2 Containerisation and CI/CD**
-- Dockerfiles for api, worker (ingestion) and app; `docker-compose.yml` for the local stack (api, qdrant, opensearch, redis, postgres).
-- GitHub Actions: lint (ruff), type check (mypy), tests, image build, push to a registry, deploy to staging.
-- ✅ One command brings the full stack up locally; CI runs on every pull request.
+**3.2 Containerisation and CI/CD** (M2, API part done 2026-12-06; see `docs/serving.md` and `RESULTS.md`)
+- [x] API Dockerfile (Python 3.12, CPU-only torch, non-root, no weights or secrets in the image; amd64 + arm64). The model bundle is pinned to a Hub commit in the image and downloaded on first start, only the files the config serves.
+- [x] `docker-compose.yml`: api + redis; postgres behind the `m4` profile. HF_TOKEN is a secret file, not an environment variable.
+- [x] GitHub Actions: lint (ruff), tests, image build on native amd64 and arm64 runners with a smoke test and a no-secrets check; push to GHCR on main. Actions pinned to commit SHAs (Dependabot updates them).
+- [ ] Later: worker (ingestion) and app Dockerfiles with their tasks (2.2, 3.4); qdrant/opensearch with 2.1; type check (mypy); deploy to staging with the M3 host.
+- ✅ One command brings the stack up locally (`docker compose up`); CI runs on every pull request.
 
 **3.3 Data store and feedback loop**
 - **PostgreSQL**: messages (hashed, with PII removed), claims, verdicts, evidence ids, model version, user feedback (correct/incorrect plus an optional comment).

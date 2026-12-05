@@ -15,3 +15,19 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+# pyflakes + pycodestyle + import order + bugbear + pyupgrade.
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = [
+    "E501",  # long lines: the code base is not run through a formatter; reformatting it all is a separate change
+    "B905",  # zip(strict=True) would turn silent truncation into an error: decide per call, not in bulk
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["verifact"]

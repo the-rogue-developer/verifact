@@ -2,8 +2,8 @@
 User-Agent, batching, redirects, missing pages, continuation, retry,
 rate-limit back-off, exit status, categories."""
 
-import importlib.util
 import email.message
+import importlib.util
 import io
 import json
 import urllib.error

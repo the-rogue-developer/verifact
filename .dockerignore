@@ -1,0 +1,12 @@
+# Allow-list: the build context gets only what the API image needs. Everything else (.env,
+# .git, .venv, data/, artifacts/, mlruns/, notebooks, results) never reaches the Docker daemon,
+# so no secret, dataset or model file can end up in a layer by accident.
+*
+!pyproject.toml
+!README.md
+!requirements-api.txt
+!src/
+!configs/serving.yaml
+!configs/pipeline.yaml
+**/__pycache__
+**/*.pyc

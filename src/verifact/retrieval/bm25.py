@@ -48,7 +48,7 @@ class BM25Retriever:
             pickle.dump({"ids": self.ids, "bm25": self.bm25}, f)
 
     @classmethod
-    def load(cls, path: str | Path, passages: list[dict]) -> "BM25Retriever":
+    def load(cls, path: str | Path, passages: list[dict]) -> BM25Retriever:
         with open(path, "rb") as f:
             obj = pickle.load(f)
         r = cls.__new__(cls)

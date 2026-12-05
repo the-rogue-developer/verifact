@@ -77,16 +77,75 @@ def inference_threads(serving: dict) -> int:
     return max(1, cpu_count() // max(1, int(serving["max_concurrent_inference"])))
 
 
-def bundle_root(serving: dict) -> Path:
-    """Local folder that relative paths resolve against: the repo, or the Hub snapshot."""
+def _bundle_path(path: str | None) -> str | None:
+    """A config path as it appears inside the bundle repo; None for an absolute path (not in the bundle)."""
+    if not path or Path(path).is_absolute():
+        return None
+    return Path(path).as_posix().removeprefix("./").rstrip("/")
+
+
+def _served_onnx(serving: dict) -> list[str]:
+    """The models served from an ONNX file: none on the pytorch backend, or for a model whose variant is pytorch."""
+    if serving.get("backend", "auto") == "pytorch":
+        return []
+    return [kind for kind in ("verifier", "reranker") if serving["onnx"][kind]["variant"] != "pytorch"]
+
+
+def bundle_patterns(serving: dict, pipeline: dict) -> tuple[list[str], list[str]]:
+    """(allow, ignore) patterns for the files this config serves, without the ONNX model files.
+
+    The bundle holds every option (the PyTorch verifier, fp32 and int8 ONNX files for both models),
+    about 2.7 GB, but a server uses only some of them. Downloading only those makes the first
+    start faster and the cache volume smaller. The PyTorch verifier is kept on the auto backend:
+    it is the fallback when an ONNX file fails to load."""
+    retrieval = pipeline["retrieval"]
+    folders = [retrieval.get("index_dir", "artifacts/index")]
+    if serving.get("backend", "auto") != "onnx" or "verifier" not in _served_onnx(serving):
+        folders.append(pipeline["verifier"]["model_dir"])
+    onnx_dirs = [serving["onnx"][kind]["dir"] for kind in _served_onnx(serving)]
+    allow = ["BUNDLE_MANIFEST.json"]
+    allow += [p for p in [_bundle_path(retrieval["corpus"])] if p]
+    allow += [f"{p}/*" for p in map(_bundle_path, folders + onnx_dirs) if p]
+    # An ONNX folder's tokenizer and manifest yes, its model files not yet: the manifest names the one to fetch.
+    ignore = [f"{p}/*.onnx" for p in map(_bundle_path, onnx_dirs) if p]
+    return allow, ignore
+
+
+def onnx_model_patterns(serving: dict, root: Path) -> list[str]:
+    """The one ONNX file per served model, as named by its export manifest (fp32: model.onnx, int8: ...)."""
+    from .export import read_manifest
+
+    patterns = []
+    for kind in _served_onnx(serving):
+        folder, variant = _bundle_path(serving["onnx"][kind]["dir"]), serving["onnx"][kind]["variant"]
+        if folder is None:
+            continue
+        files = read_manifest(root / folder).get("files", {})
+        if variant in files:   # a missing variant is reported by the loader, with the variants that exist
+            patterns.append(f"{folder}/{files[variant]['name']}")
+    return patterns
+
+
+def bundle_root(serving: dict, pipeline: dict, download=None) -> Path:
+    """Local folder that relative paths resolve against: the repo, or the Hub snapshot.
+
+    download defaults to huggingface_hub.snapshot_download; tests pass a fake one."""
     bundle = serving.get("bundle") or {}
     if not bundle.get("repo_id"):
         return Path(".")
-    from huggingface_hub import snapshot_download
+    if download is None:
+        from huggingface_hub import snapshot_download as download
 
     # The token is read from HF_TOKEN by huggingface_hub itself; it is never passed around or logged.
-    return Path(snapshot_download(repo_id=bundle["repo_id"], revision=bundle["revision"], repo_type="model",
-                                  cache_dir=serving.get("model_cache_dir")))
+    options = {"repo_id": bundle["repo_id"], "revision": bundle["revision"], "repo_type": "model",
+               "cache_dir": serving.get("model_cache_dir")}
+    allow, ignore = bundle_patterns(serving, pipeline)
+    root = Path(download(allow_patterns=allow, ignore_patterns=ignore, **options))
+    # Second step: the ONNX file each manifest names. Files already in the cache are not downloaded again.
+    models = onnx_model_patterns(serving, root)
+    if models:
+        root = Path(download(allow_patterns=models, **options))
+    return root
 
 
 def _under(root: Path, path: str | None) -> str | None:
@@ -134,7 +193,7 @@ def load_serving(cfg: dict) -> Loaded:
 
     serving = cfg["serving"]
     pipeline_cfg = copy.deepcopy(cfg["pipeline"])
-    root = bundle_root(serving)
+    root = bundle_root(serving, pipeline_cfg)
     retrieval = pipeline_cfg["retrieval"]
     retrieval["corpus"] = _under(root, retrieval["corpus"])
     retrieval["index_dir"] = _under(root, retrieval.get("index_dir", "artifacts/index"))

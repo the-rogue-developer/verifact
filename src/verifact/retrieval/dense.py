@@ -12,8 +12,8 @@ use none. Set them in configs/pipeline.yaml.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 import numpy as np
 
@@ -73,7 +73,7 @@ class DenseRetriever:
 
     @classmethod
     def load(cls, path: str | Path, passages: list[dict], encoder: Encoder,
-             query_prefix: str = "query: ", passage_prefix: str = "passage: ") -> "DenseRetriever":
+             query_prefix: str = "query: ", passage_prefix: str = "passage: ") -> DenseRetriever:
         import faiss
         index = faiss.read_index(str(path))
         if index.ntotal != len(passages):

@@ -164,3 +164,20 @@ def test_reranker_export_must_match_the_configured_model(serving_config, exporte
     (copy / "reranker" / "export_manifest.json").write_text(json.dumps(manifest))
     with pytest.raises(ServingConfigError, match="re-ranker"):
         load_serving(serving_config("auto", onnx_root=copy))
+
+
+def test_cross_encoder_max_length_truncates_and_is_capped_by_the_export(exported, tiny_cross_encoder_dir):
+    long_pair = [(CLAIMS[0], " ".join([EVIDENCE[0]] * 60))]
+    full = OnnxCrossEncoder(exported / "reranker", "fp32")
+    short = OnnxCrossEncoder(exported / "reranker", "fp32", max_length=16)
+    assert short.max_length == 16 and short.score_pairs(long_pair) != full.score_pairs(long_pair)
+    with pytest.raises(ValueError, match="above this export"):
+        OnnxCrossEncoder(exported / "reranker", "fp32", max_length=full.max_length + 1)
+
+    from verifact.retrieval.hybrid import CrossEncoderReranker
+
+    torch_short = CrossEncoderReranker(str(tiny_cross_encoder_dir), max_length=16)
+    # The tiny fixture saves no activation, so sentence-transformers applies a sigmoid to its one
+    # logit (the real mmarco model is configured for raw logits). Compare on the logit scale.
+    prob = np.array(torch_short.score_pairs(long_pair))
+    assert np.allclose(np.log(prob / (1 - prob)), short.score_pairs(long_pair), atol=1e-4)

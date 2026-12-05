@@ -28,9 +28,11 @@ def build_retriever(cfg: dict, passages: list[dict] | None = None, reranker=None
                           else BM25Retriever(passages))
         weights.append(rcfg.get("bm25_weight", 1.0))
 
+    dense_index = None
     if rcfg.get("use_dense", True):
         from ..retrieval.dense import DenseRetriever, sentence_transformer_encoder
 
+        dense_index = len(retrievers)
         enc = sentence_transformer_encoder(rcfg["dense_model"], revision=rcfg.get("dense_revision"),
                                            cache_dir=cache_dir)
         qp, pp = rcfg.get("query_prefix", "query: "), rcfg.get("passage_prefix", "passage: ")
@@ -46,9 +48,10 @@ def build_retriever(cfg: dict, passages: list[dict] | None = None, reranker=None
         reranker = None
     elif reranker is None:
         reranker = CrossEncoderReranker(rcfg["reranker_model"], revision=rcfg.get("reranker_revision"),
-                                        cache_dir=cache_dir)
+                                        cache_dir=cache_dir, max_length=rcfg.get("reranker_max_length"))
     return HybridRetriever(passages, retrievers, weights, reranker,
-                           candidates=rcfg.get("candidates", 50))
+                           candidates=rcfg.get("candidates", 50), rerank_depth=rcfg.get("rerank_depth"),
+                           rerank_dense_extra=rcfg.get("rerank_dense_extra"), dense_index=dense_index)
 
 
 def build_pipeline(cfg: dict, *, verifier=None, reranker=None, passages: list[dict] | None = None,

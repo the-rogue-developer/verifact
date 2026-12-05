@@ -1,2 +1,3 @@
 # Load testing only (heavy: gevent); not needed to serve.
 locust>=2.24
+psutil>=5.9            # CPU pinning for the simulated 2-vCPU latency (scripts/measure_rerank_depth.py)

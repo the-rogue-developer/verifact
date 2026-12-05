@@ -116,9 +116,9 @@ def _onnx_models(serving: dict, pipeline_cfg: dict, root: Path, threads: int):
         verifier = OnnxVerifier(_under(root, onnx["verifier"]["dir"]), onnx["verifier"]["variant"], threads=threads,
                                 pool_size=pool, expected_fingerprint=pipeline_cfg["verifier"].get("sha256"))
     if onnx["reranker"]["variant"] != "pytorch":
-        reranker = OnnxCrossEncoder(_under(root, onnx["reranker"]["dir"]), onnx["reranker"]["variant"],
-                                    threads=threads, pool_size=pool)
         retrieval = pipeline_cfg["retrieval"]
+        reranker = OnnxCrossEncoder(_under(root, onnx["reranker"]["dir"]), onnx["reranker"]["variant"],
+                                    threads=threads, pool_size=pool, max_length=retrieval.get("reranker_max_length"))
         if (reranker.manifest["source"], reranker.manifest["revision"]) != (retrieval["reranker_model"],
                                                                              retrieval.get("reranker_revision")):
             raise ServingConfigError("the ONNX re-ranker was exported from a different model or revision than "

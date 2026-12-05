@@ -16,7 +16,10 @@ retrieval:
                                         # would drop the relevant passage that sits exactly on the threshold.
   reranker_model: cross-encoder/mmarco-mMiniLMv2-L12-H384-v1   # multilingual cross-encoder
   reranker_revision: 1427fd652930e4ba29e8149678df786c240d8825   # Hub commit the relevance floor was tuned with
-  candidates: 50
+  candidates: 50                        # per first-stage retriever, and kept after fusion
+  rerank_depth: null                    # fused candidates the cross-encoder scores; null = candidates
+  rerank_dense_extra: null              # also re-rank the dense top-m not already in (cross-lingual passages); null = off
+  reranker_max_length: null             # tokens per (claim, passage) pair; null = the model's 512
   bm25_weight: 1.0
   dense_weight: 1.0
 

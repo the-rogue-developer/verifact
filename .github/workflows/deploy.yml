@@ -1,0 +1,102 @@
+# Deploy to the Azure VM after the image for a main commit is published (Phase 3, M3), or by hand:
+#   Actions -> Deploy -> Run workflow: "deploy" + a full commit SHA (its image must exist), or "rollback".
+#
+# The runner joins the tailnet (the VM has no public SSH port) and logs in with a key that can only
+# run /opt/verifact/deploy.sh (a forced command). deploy.sh starts the commit's image and waits for
+# its health check; if it never gets healthy, it rolls back by itself and this job fails.
+# Secrets and variables live in the GitHub environment "production" (main only). See docs/deploy.md.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: ["Publish image"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: deploy a commit, or roll back to the previous one
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
+      commit:
+        description: full 40-character commit SHA on main (deploy only)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false      # never stop a deploy half-way; the next one waits
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: ${{ vars.API_URL }}
+    steps:
+      - name: Choose what to deploy
+        id: target
+        env:
+          EVENT: ${{ github.event_name }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          INPUT_ACTION: ${{ inputs.action }}
+          INPUT_COMMIT: ${{ inputs.commit }}
+        run: |
+          if [ "$EVENT" = workflow_run ]; then action=deploy; commit="$RUN_SHA"; else action="$INPUT_ACTION"; commit="$INPUT_COMMIT"; fi
+          if [ "$action" = deploy ]; then
+            echo "$commit" | grep -Eq '^[0-9a-f]{40}$' || { echo "::error::deploy needs a full 40-character commit SHA"; exit 1; }
+            echo "command=deploy $commit" >> "$GITHUB_OUTPUT"
+          else
+            echo "command=rollback" >> "$GITHUB_OUTPUT"
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Join the tailnet (tag:ci may reach tag:server on port 22 only)
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          ping: ${{ secrets.DEPLOY_HOST }}
+
+      - name: Run deploy.sh on the server
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          COMMAND: ${{ steps.target.outputs.command }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          # The server's host key is pinned: a machine pretending to be the VM is refused, never trusted.
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
+            -o ServerAliveInterval=30 deploy@"$HOST" "$COMMAND"
+
+      - name: Check the public URL (through Caddy and HTTPS)
+        env:
+          API_URL: ${{ vars.API_URL }}
+          COMMIT: ${{ steps.target.outputs.commit }}
+          ACTION: ${{ steps.target.outputs.command }}
+        run: |
+          for _ in $(seq 1 24); do
+            if curl -fsS --max-time 10 "$API_URL/health" > /dev/null; then break; fi
+            sleep 5
+          done
+          curl -fsS --max-time 10 "$API_URL/health"
+          echo
+          served=$(curl -fsS --max-time 10 "$API_URL/version" | python3 -c "import json,sys; print(json.load(sys.stdin)['git_sha'])")
+          echo "serving commit: $served"
+          if [ "${ACTION%% *}" = deploy ] && [ "$served" != "$COMMIT" ]; then
+            echo "::error::the public URL serves $served, not $COMMIT"; exit 1
+          fi
+          echo "### Deployed \`${served}\` to $API_URL" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the key from the runner
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

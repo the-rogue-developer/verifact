@@ -1,0 +1,37 @@
+# Caddy in front of the API (Phase 3, M3). Caddy gets and renews the Let's Encrypt certificate itself:
+# port 80 must be open and VERIFACT_DOMAIN must point at the VM (DuckDNS A record).
+{
+	# No admin API on a network port; the config only changes through a redeploy.
+	admin off
+}
+
+{$VERIFACT_DOMAIN} {
+	encode gzip
+
+	# The API refuses bodies over 16 KB itself; Caddy stops anything far larger before it reaches Python.
+	request_body {
+		max_size 64KB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	reverse_proxy api:8000 {
+		# Replace, never append: a client can't smuggle a fake address into the per-IP rate limits.
+		header_up X-Forwarded-For {remote_host}
+		transport http {
+			# The API answers within its own 30 s timeout (504 otherwise); this only catches a hung backend.
+			response_header_timeout 45s
+		}
+	}
+
+	log {
+		# Status, timing and path only: the request body (the user's message) is never logged.
+		output stdout
+		format json
+	}
+}

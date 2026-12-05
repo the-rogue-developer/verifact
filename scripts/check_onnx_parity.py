@@ -41,7 +41,14 @@ from verifact.eval.metrics import decide  # noqa: E402
 from verifact.io import read_jsonl  # noqa: E402
 from verifact.labels import NLI_LABELS, REFUTES, SUPPORTS  # noqa: E402
 from verifact.serving.loader import inference_threads, load_serving_config  # noqa: E402
-from verifact.serving.parity import macro_f1, median_ms, present_labels, select_variant, spearman  # noqa: E402
+from verifact.serving.parity import (  # noqa: E402
+    choose_sets,
+    macro_f1,
+    median_ms,
+    present_labels,
+    select_variant,
+    spearman,
+)
 
 
 def sample(path: str, rows: int | None, seed: int) -> list[dict]:
@@ -239,12 +246,16 @@ def main(argv: list[str] | None = None) -> dict:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", default="configs/serving.yaml")
     parser.add_argument("--set", nargs="*", default=[])
+    parser.add_argument("--sets", nargs="*", default=None,
+                        help="Only these verifier sets (parity.verifier_sets names). On the deployment host: "
+                             "fever_dev hindi_test; fact-check article text is never copied there")
     parser.add_argument("--stages", nargs="*", default=[],
                         choices=["verifier", "reranker", "end_to_end"],
                         help="Stages to redo even if finished. Finished stages are kept in a .partial.json file, so a run "
                              "stopped part-way (e.g. for memory) resumes without redoing them")
     args = parser.parse_args(argv)
     cfg = load_serving_config(args.config, args.set)
+    cfg["parity"]["verifier_sets"] = choose_sets(cfg["parity"]["verifier_sets"], args.sets)
     threads = inference_threads(cfg["serving"])
     import torch
 

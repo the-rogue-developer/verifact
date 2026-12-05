@@ -1,0 +1,98 @@
+# Production stack on the Azure VM (Phase 3, M3). Not for the laptop: use the docker-compose.yml at the repo root.
+#
+# Run only through /opt/verifact/deploy.sh, which checks out this file at the deployed commit and sets IMAGE_TAG:
+#   docker compose -p verifact -f repo/deploy/docker-compose.yml --env-file /opt/verifact/.env up -d
+# The server's settings and secrets are in /opt/verifact/.env (see deploy/server.env.example), never in git.
+#
+#   internet ──443/80──> caddy (TLS, Let's Encrypt) ──> api:8000 ──> redis
+# Only caddy publishes ports. The API is reachable only on the private "edge" network.
+
+name: verifact
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}   # bounded logs: a full disk would stop the server
+
+services:
+  caddy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    ports:
+      - "80:80"           # Let's Encrypt HTTP challenge, then redirects to HTTPS
+      - "443:443"
+    environment:
+      VERIFACT_DOMAIN: ${VERIFACT_DOMAIN:?set VERIFACT_DOMAIN in /opt/verifact/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data          # certificates: keep them, or Let's Encrypt rate limits bite after a few rebuilds
+      - caddy-config:/config
+    networks:
+      edge:
+        ipv4_address: 172.30.0.10  # fixed, so the API trusts forwarded client addresses from this proxy only
+    depends_on: [api]
+    restart: unless-stopped
+    logging: *logging
+
+  api:
+    image: ghcr.io/the-rogue-developer/verifact-api:${IMAGE_TAG:?IMAGE_TAG is set by deploy.sh}
+    # --proxy-headers: take the client address from X-Forwarded-For, but only from caddy's fixed address,
+    # so the per-IP rate limits see real clients and nobody else can fake an address.
+    command: ["uvicorn", "verifact.api.app:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log",
+              "--proxy-headers", "--forwarded-allow-ips", "172.30.0.10"]
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      HF_TOKEN_PATH: /run/secrets/hf_token
+      VERIFACT_API_KEY_HASHES: ${VERIFACT_API_KEY_HASHES:-}
+      # Sized for B2als_v2 (2 vCPU, 4 GB): one request runs at a time with both cores (one ONNX session,
+      # ~3.3 GB; two slots would load the verifier twice, ~4.5 GB). max_queue 2 keeps the last waiting
+      # request inside the 30 s timeout (3 x ~8 s). Anonymous clients get what the host can serve
+      # (~8 uncached requests a minute in total); trusted clients (X-API-Key) get more.
+      # VERIFACT_SET_EXTRA (in .env) is applied last, for a one-off change without a commit.
+      VERIFACT_SET: >-
+        serving.threads=2;serving.max_concurrent_inference=1;serving.max_queue=2;api.rate_limits.anonymous=[3/minute, 60/day];api.rate_limits.api_key=[600/minute, 20000/day];${VERIFACT_SET_EXTRA:-}
+    secrets:
+      - hf_token
+    volumes:
+      - hf-cache:/data/hf          # the model bundle and public models; on the OS disk, kept across restarts
+    networks:
+      edge:
+        ipv4_address: 172.30.0.20
+    depends_on:
+      redis:
+        condition: service_healthy
+    # The host keeps ~0.5 GB for Ubuntu, Docker, Tailscale and sshd. If the API ever grows past this, the
+    # kernel stops the API (and Docker restarts it), not sshd.
+    mem_limit: ${API_MEM_LIMIT:-3600m}
+    memswap_limit: ${API_MEMSWAP_LIMIT:-4600m}
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging: *logging
+
+  redis:
+    image: redis:8-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb",
+              "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      edge:
+        ipv4_address: 172.30.0.30
+    restart: unless-stopped
+    logging: *logging
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+secrets:
+  hf_token:
+    environment: HF_TOKEN          # read-only token, from /opt/verifact/.env
+
+volumes:
+  hf-cache:
+  caddy-data:
+  caddy-config:

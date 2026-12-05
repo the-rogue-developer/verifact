@@ -48,3 +48,13 @@ def test_onnx_must_also_beat_pytorch():
     assert slower["variant"] == "pytorch" and "not faster than PyTorch" in slower["reason"]
     faster = select_variant(PASS, True, {"pytorch": 443.0, "fp32": 372.0, "int8": 360.0}, 0.15)
     assert faster["variant"] == "fp32"
+
+
+def test_choose_sets_keeps_only_the_named_sets_and_refuses_unknown_ones():
+    from verifact.serving.parity import choose_sets
+
+    sets = {"fever_dev": {"path": "f"}, "hindi_test": {"path": "h"}, "test_time": {"path": "t"}}
+    assert choose_sets(sets, None) == sets
+    assert list(choose_sets(sets, ["hindi_test", "fever_dev"])) == ["fever_dev", "hindi_test"]
+    with pytest.raises(ValueError, match="unknown"):
+        choose_sets(sets, ["fever_dev", "newsmeter"])

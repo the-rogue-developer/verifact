@@ -104,7 +104,7 @@ python scripts/run_loadtest.py --label laptop     # -> results/serving/loadtest_
   - The relevance floor must be on.
   - The corpus may only hold `allowed_sources` (Wikipedia and demo text), so collected fact-check article text can't be served.
   - A model bundle must be pinned to a full commit hash.
-- **Models on a server (M2/M3).**
+- **Models on a server (M2/M3).** Deployment itself (Azure VM, Caddy, deploy on merge) is in [`deploy.md`](deploy.md).
   - `serving.bundle` names a private Hugging Face model repo and revision. It is downloaded with `HF_TOKEN` into `HF_HOME`, which should be a persistent volume.
   - No weights go in the image.
   - In a container, set `serving.threads` explicitly: Python sees the host's CPU count, not the container's quota.

@@ -1,0 +1,12 @@
+# The Telegram bot image (Dockerfile.bot, Phase 3 M5): only what `python -m verifact.bot` imports.
+# Exact pins, including the dependencies' own dependencies, so two builds of a commit are the same.
+# The versions the offline tests (tests/test_bot.py) ran with. No torch, FastAPI or models: the bot
+# only talks HTTP to Telegram and to the API.
+httpx==0.29.0
+httpcore==1.0.9
+h11==0.16.0
+anyio==4.16.0
+idna==3.20
+certifi==2026.11.20             # CA bundle for https://api.telegram.org
+typing_extensions==4.16.0
+PyYAML==6.0.4                   # configs/bot.yaml (same version as the API)

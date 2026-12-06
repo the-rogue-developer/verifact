@@ -1,0 +1,43 @@
+# Telegram bot (Phase 3, M5): python -m verifact.bot. Secrets never live here: the bot token and the
+# bot's API key are files (/run/secrets/*, compose secrets from /opt/verifact/.env). See docs/deploy.md.
+# Override any key with VERIFACT_BOT_SET="key=value;key=value" (as VERIFACT_SET does for the API).
+
+bot:
+  api_url: http://api:8000          # inside the private network; never through Caddy
+  # The API answers within its own 30 s request timeout (504 after that). This client waits a little
+  # longer, so a slow answer still arrives instead of being cut off.
+  api_timeout_s: 40
+
+  telegram_url: https://api.telegram.org
+  poll_timeout_s: 50                # getUpdates long polling: Telegram holds the request open this long
+  backoff_initial_s: 2              # after a failed poll (Telegram unreachable): 2, 4, 8 ... up to the max
+  backoff_max_s: 60
+
+  # Fairness to web users: the bot makes at most ONE API call at a time, whatever the number of bot
+  # users, and up to queue_size more checks wait in the bot. Beyond that: "busy, try again".
+  queue_size: 5
+  seconds_per_check: 10             # only for the "N ahead of you" estimate
+
+  # All bot users share one API key, so the bot limits each Telegram user itself, like the web page's
+  # anonymous limit per IP address (deploy/docker-compose.yml).
+  user_limits:
+    per_minute: 5
+    per_day: 200
+
+  # The /start privacy note says how long results stay in the API's cache. Must match cache.ttl_s in
+  # configs/serving.yaml (a test checks it).
+  cache_hours: 24
+
+  max_chars: 2000                   # api.max_chars; a longer message is refused before calling the API
+  max_claims_shown: 5               # a reply shows at most this many claims (Telegram allows 4,096 characters)
+  snippet_chars: 280                # evidence excerpt length in a reply
+
+  # The healthcheck (python -m verifact.bot.health) passes while this file is fresh. The polling loop
+  # touches it on EVERY iteration, including after a failed poll and its backoff, so it means "the loop
+  # is alive and handling errors", not "Telegram is reachable": a Telegram outage never fails a deploy.
+  heartbeat_path: /tmp/verifact-bot.heartbeat     # /tmp is a tmpfs (the container's filesystem is read-only)
+  heartbeat_stale_s: 180            # > poll_timeout_s + 15 (HTTP grace) + backoff_max_s, with room to spare
+
+  token_file: /run/secrets/telegram_bot_token
+  api_key_file: /run/secrets/bot_api_key
+  log_level: INFO

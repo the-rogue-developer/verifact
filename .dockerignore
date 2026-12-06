@@ -1,4 +1,4 @@
-# Allow-list: the build context gets only what the API image needs. Everything else (.env,
+# Allow-list: the build context gets only what the API and bot images need. Everything else (.env,
 # .git, .venv, data/, artifacts/, mlruns/, notebooks, results) never reaches the Docker daemon,
 # so no secret, dataset or model file can end up in a layer by accident.
 *
@@ -8,5 +8,8 @@
 !src/
 !configs/serving.yaml
 !configs/pipeline.yaml
+# The bot image (Dockerfile.bot): its requirements and config.
+!requirements-bot.txt
+!configs/bot.yaml
 **/__pycache__
 **/*.pyc

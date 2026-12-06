@@ -70,8 +70,8 @@ def test_caddy_never_logs_the_api_key():
 
 def test_images_are_pinned():
     for name, service in COMPOSE["services"].items():
-        if name == "api":
-            assert service["image"].endswith(":${IMAGE_TAG:?IMAGE_TAG is set by deploy.sh}")
+        if name in ("api", "bot"):      # our images: the deployed commit's tag
+            assert service["image"].endswith(f"/verifact-{name}:${{IMAGE_TAG:?IMAGE_TAG is set by deploy.sh}}")
         else:
             assert re.search(r"@sha256:[0-9a-f]{64}$", service["image"]), name
 
@@ -90,11 +90,30 @@ def test_production_settings_load_and_fit_the_host():
     assert (serving["max_concurrent_inference"] + serving["max_queue"]) * 8 <= serving["request_timeout_s"]
 
 
+def test_the_bot_is_off_by_default_and_locked_down():
+    bot = COMPOSE["services"]["bot"]
+    assert bot["profiles"] == ["bot"]                  # only with COMPOSE_PROFILES=bot in .env
+    assert "ports" not in bot and "environment" not in bot   # long polling: nothing to publish; no secrets as env
+    assert bot["secrets"] == ["telegram_bot_token", "bot_api_key"]
+    assert COMPOSE["secrets"]["telegram_bot_token"] == {"environment": "TELEGRAM_BOT_TOKEN"}
+    assert COMPOSE["secrets"]["bot_api_key"] == {"environment": "VERIFACT_BOT_API_KEY"}
+    assert bot["read_only"] is True and bot["tmpfs"] == ["/tmp:size=1m"]
+    assert bot["cap_drop"] == ["ALL"] and bot["security_opt"] == ["no-new-privileges:true"]
+    assert bot["mem_limit"] == "128m" and bot["restart"] == "unless-stopped"
+    bot_cfg = yaml.safe_load((ROOT / "configs" / "bot.yaml").read_text(encoding="utf-8"))["bot"]
+    assert bot_cfg["heartbeat_path"].startswith("/tmp/")           # on the tmpfs: the rest is read-only
+    assert bot_cfg["token_file"] == "/run/secrets/telegram_bot_token"
+    assert bot_cfg["api_key_file"] == "/run/secrets/bot_api_key"
+    addresses = [s["networks"]["edge"]["ipv4_address"] for s in COMPOSE["services"].values()]
+    assert len(addresses) == len(set(addresses))
+
+
 def test_no_secret_values_in_the_deploy_files():
     for path in DEPLOY.iterdir():
         text = path.read_text(encoding="utf-8")
         assert not re.search(r"hf_[A-Za-z0-9]{30,}", text), path
-        assert not re.search(r"^HF_TOKEN=\S", text, re.M), path
+        assert not re.search(r"\b\d{6,}:[A-Za-z0-9_-]{30,}", text), path      # a Telegram bot token
+        assert not re.search(r"^(HF_TOKEN|TELEGRAM_BOT_TOKEN|VERIFACT_BOT_API_KEY)=\S", text, re.M), path
 
 
 # ---- deploy.sh --------------------------------------------------------------------------------------
@@ -107,6 +126,10 @@ if [[ "$args" == *" compose "* ]]; then
   ls . >/dev/null 2>&1 || { echo "docker compose: stat .: permission denied" >&2; exit 1; }
   case "$args" in
     *" ps -q api "*) echo cid ;;
+    *" ps -q bot "*) echo botcid ;;
+    *" config --services "*)       # compose reads COMPOSE_PROFILES from .env
+      printf 'caddy\napi\nredis\n'
+      grep -q '^COMPOSE_PROFILES=bot' "$VERIFACT_HOME/.env" && echo bot ;;
     *" pull "*) [[ " $(cat "$FAKE/missing_images" 2>/dev/null) " == *" $IMAGE_TAG "* ]] && exit 1 ;;
     *" up -d "*) echo "$IMAGE_TAG" >"$FAKE/running" ;;
   esac
@@ -114,11 +137,15 @@ if [[ "$args" == *" compose "* ]]; then
 fi
 if [[ "$1" == inspect ]]; then
   tag="$(cat "$FAKE/running" 2>/dev/null)"
+  prefix=""; [[ "$*" == *botcid* ]] && prefix="bot_"     # bot_unhealthy, bot_crashloop
   if [[ "$*" == *RestartCount* ]]; then
-    [[ " $(cat "$FAKE/crashloop" 2>/dev/null) " == *" $tag "* ]] && echo 5 || echo 0
-  elif [[ " $(cat "$FAKE/unhealthy" "$FAKE/crashloop" 2>/dev/null | tr '\n' ' ') " == *" $tag "* ]]; then
+    [[ " $(cat "$FAKE/${prefix}crashloop" 2>/dev/null) " == *" $tag "* ]] && echo 5 || echo 0
+  elif [[ " $(cat "$FAKE/${prefix}unhealthy" "$FAKE/${prefix}crashloop" 2>/dev/null | tr '\n' ' ') " == *" $tag "* ]]; then
     echo starting                  # a crash-looping container never reports healthy either
   else echo healthy; fi
+fi
+if [[ "$1" == ps ]]; then          # docker ps -aq --filter ...service=bot: a leftover bot container
+  [[ -f "$FAKE/bot_container" ]] && echo botcid
 fi
 exit 0
 """
@@ -181,7 +208,10 @@ def server(tmp_path):
     def calls() -> str:
         return (fake / "calls").read_text(encoding="utf-8") if (fake / "calls").exists() else ""
 
-    run.state, run.calls, run.fake = state, calls, fake
+    def env_file(text: str) -> None:
+        (home / ".env").write_text("VERIFACT_DOMAIN=x.example\n" + text, encoding="utf-8")
+
+    run.state, run.calls, run.fake, run.env_file = state, calls, fake, env_file
     return run
 
 
@@ -264,3 +294,62 @@ def test_the_admin_can_run_the_maintenance_commands(server):
     assert "redis-cli FLUSHALL" in server.calls()
     status = server("status")
     assert status.returncode == 0 and A in status.stdout and "healthy" in status.stdout
+
+
+# ---- the Telegram bot (M5) ----------------------------------------------------------------------------
+
+BOT_ENV = "COMPOSE_PROFILES=bot\nTELEGRAM_BOT_TOKEN=set-on-the-server\nVERIFACT_BOT_API_KEY=set-on-the-server\n"
+
+
+@needs_bash
+def test_without_the_profile_the_bot_is_neither_pulled_nor_waited_for(server):
+    assert server("deploy", A).returncode == 0
+    assert "pull --quiet api\n" in server.calls() and "botcid" not in server.calls()
+    assert "bot:      not enabled" in server("status").stdout
+
+
+@needs_bash
+def test_an_enabled_bot_is_pulled_and_health_gated_with_the_api(server):
+    server.env_file(BOT_ENV)
+    result = server("deploy", A)
+    assert result.returncode == 0, result.stderr
+    assert "pull --quiet api bot" in server.calls() and "inspect" in server.calls()
+    assert "healthy after 0 s: api bot" in result.stderr
+    assert "bot:      healthy" in server("status").stdout
+
+
+@needs_bash
+@pytest.mark.parametrize("fault, message", [("bot_crashloop", "the bot container restarted more than"),
+                                            ("bot_unhealthy", "not healthy after 2 s: bot")])
+def test_a_release_whose_bot_fails_is_rolled_back(server, fault, message):
+    server.env_file(BOT_ENV)
+    assert server("deploy", A).returncode == 0
+    result = server("deploy", B, **{fault: f"sha-{B[:12]}"})
+    assert result.returncode == 1 and message in result.stderr and "rolled back" in result.stderr
+    assert server.state("current") == A
+    assert (server.fake / "running").read_text().strip() == f"sha-{A[:12]}"
+
+
+@needs_bash
+@pytest.mark.parametrize("missing", ["TELEGRAM_BOT_TOKEN", "VERIFACT_BOT_API_KEY"])
+def test_an_enabled_bot_without_its_secrets_changes_nothing(server, missing):
+    assert server("deploy", A).returncode == 0
+    server.env_file(BOT_ENV.replace(f"{missing}=set-on-the-server", f"{missing}="))
+    for command in (("deploy", B), ("reload",)):
+        result = server(*command)
+        assert result.returncode == 1 and f"{missing} is empty in .env: nothing was changed" in result.stderr
+    assert server.state("current") == A and f"sha-{B[:12]}" not in server.calls()
+
+
+@needs_bash
+def test_turning_the_bot_on_and_off_with_reload(server):
+    assert server("deploy", A).returncode == 0
+    server.env_file(BOT_ENV)
+    result = server("reload")
+    assert result.returncode == 0, result.stderr
+    assert "pull --quiet bot" in server.calls()
+    server.env_file("")                                  # profile removed: compose would leave it running
+    (server.fake / "bot_container").write_text("", encoding="utf-8")
+    result = server("reload")
+    assert result.returncode == 0 and "removing its container" in result.stderr
+    assert "docker rm -f botcid" in server.calls()

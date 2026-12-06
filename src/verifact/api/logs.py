@@ -20,12 +20,16 @@ ALLOWED_FIELDS = {
 
 
 class JsonFormatter(logging.Formatter):
+    def __init__(self, allowed: frozenset[str] | set[str] = frozenset(ALLOWED_FIELDS)):
+        super().__init__()
+        self.allowed = frozenset(allowed)       # the Telegram bot passes its own list (verifact.bot.logs)
+
     def format(self, record: logging.LogRecord) -> str:
         fields = getattr(record, "fields", {}) or {}
         line = {"ts": datetime.fromtimestamp(record.created, timezone.utc).isoformat(timespec="milliseconds"),
                 "level": record.levelname, "logger": record.name, "event": record.getMessage()}
-        line.update({key: value for key, value in fields.items() if key in ALLOWED_FIELDS})
-        dropped = sorted(set(fields) - ALLOWED_FIELDS)
+        line.update({key: value for key, value in fields.items() if key in self.allowed})
+        dropped = sorted(set(fields) - self.allowed)
         if dropped:
             line["dropped_fields"] = dropped
         # Exceptions are logged as their type only: an exception message can quote its input.
@@ -34,14 +38,14 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(line, ensure_ascii=False)
 
 
-def configure_logging(level: str = "INFO", stream=None) -> logging.Handler:
-    """Send the verifact.* loggers to one JSON handler (idempotent)."""
+def configure_logging(level: str = "INFO", stream=None, allowed: set[str] | None = None) -> logging.Handler:
+    """Send the verifact.* loggers to one JSON handler (idempotent). `allowed`: the field list (API's by default)."""
     root = logging.getLogger("verifact")
     for handler in list(root.handlers):
         if getattr(handler, "_verifact_json", False):
             root.removeHandler(handler)
     handler = logging.StreamHandler(stream or sys.stdout)
-    handler.setFormatter(JsonFormatter())
+    handler.setFormatter(JsonFormatter(ALLOWED_FIELDS if allowed is None else allowed))
     handler._verifact_json = True
     root.addHandler(handler)
     root.setLevel(level)

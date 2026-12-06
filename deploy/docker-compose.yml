@@ -5,6 +5,7 @@
 # The server's settings and secrets are in /opt/verifact/.env (see deploy/server.env.example), never in git.
 #
 #   internet ──443/80──> caddy (TLS, Let's Encrypt) ──> api:8000 ──> redis
+#   Telegram <──long polling── bot ──> api:8000         (only with COMPOSE_PROFILES=bot in .env)
 # Only caddy publishes ports. The API is reachable only on the private "edge" network.
 
 name: verifact
@@ -70,6 +71,30 @@ services:
     stop_grace_period: 30s
     logging: *logging
 
+  # The Telegram bot (M5). Off until /opt/verifact/.env has COMPOSE_PROFILES=bot and both of its secrets
+  # (docs/deploy.md, "Telegram bot"): without the profile, compose ignores this service, so deploys work
+  # before the bot exists. It polls Telegram (outgoing only: no port, no public route) and calls the API
+  # directly on the private network with its own API key, one check at a time (configs/bot.yaml).
+  bot:
+    profiles: [bot]
+    image: ghcr.io/the-rogue-developer/verifact-bot:${IMAGE_TAG:?IMAGE_TAG is set by deploy.sh}
+    secrets:
+      - telegram_bot_token         # files under /run/secrets, never environment variables in the container
+      - bot_api_key
+    networks:
+      edge:
+        ipv4_address: 172.30.0.40
+    # Nothing to write but the heartbeat file, which goes on a small tmpfs (/tmp).
+    read_only: true
+    tmpfs:
+      - /tmp:size=1m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m                # uses ~26 MB (RESULTS.md, M5)
+    restart: unless-stopped
+    stop_grace_period: 15s         # SIGTERM: stop polling, tell waiting users to send again, exit 0
+    logging: *logging
+
   redis:
     image: redis:8-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
     command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb",
@@ -94,6 +119,10 @@ networks:
 secrets:
   hf_token:
     environment: HF_TOKEN          # read-only token, from /opt/verifact/.env
+  telegram_bot_token:
+    environment: TELEGRAM_BOT_TOKEN    # from BotFather; only read when the bot profile is on
+  bot_api_key:
+    environment: VERIFACT_BOT_API_KEY  # the bot's key for the API; its hash is in VERIFACT_API_KEY_HASHES
 
 volumes:
   hf-cache:

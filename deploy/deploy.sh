@@ -22,6 +22,10 @@
 set -euo pipefail
 
 VERIFACT_HOME="${VERIFACT_HOME:-/opt/verifact}"
+# First, leave the caller's directory. `sudo -u deploy deploy.sh` keeps the admin's working directory
+# (e.g. /home/azureuser, mode 750), which the deploy user can't read, and docker compose fails at start
+# when it can't stat its working directory. Every path below is absolute, so nothing else depends on it.
+cd "$VERIFACT_HOME" || { printf 'deploy: error: cannot cd to %s\n' "$VERIFACT_HOME" >&2; exit 1; }
 REPO="$VERIFACT_HOME/repo"
 STATE="$VERIFACT_HOME/state"
 IMAGE="${VERIFACT_IMAGE:-ghcr.io/the-rogue-developer/verifact-api}"

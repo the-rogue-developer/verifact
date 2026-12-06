@@ -15,6 +15,7 @@
 set -euo pipefail
 
 VERIFACT_HOME="${VERIFACT_HOME:-/opt/verifact}"
+cd "$VERIFACT_HOME"     # not the caller's directory, which the deploy user may not be able to read (see deploy.sh)
 WORK="$VERIFACT_HOME/parity"
 REPO="$VERIFACT_HOME/repo"
 LABEL="${1:-azure}"

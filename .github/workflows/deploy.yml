@@ -4,7 +4,8 @@
 # The runner joins the tailnet (the VM has no public SSH port) and logs in with a key that can only
 # run /opt/verifact/deploy.sh (a forced command). deploy.sh starts the commit's image and waits for
 # its health check; if it never gets healthy, it rolls back by itself and this job fails.
-# Secrets and variables live in the GitHub environment "production" (main only). See docs/deploy.md.
+# Secrets and the API_URL variable live in the GitHub environment "verifact-production" (main only).
+# See docs/deploy.md, step 8.
 name: Deploy
 
 on:

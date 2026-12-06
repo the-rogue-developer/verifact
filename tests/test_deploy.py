@@ -38,6 +38,15 @@ def test_the_api_trusts_forwarded_addresses_from_caddy_only():
     assert "header_up X-Forwarded-For {remote_host}" in caddyfile   # replaced, never appended
 
 
+def test_caddy_never_logs_the_api_key():
+    # Caddy's access log records request headers and redacts only Cookie/Authorization by itself. Checked
+    # with the pinned caddy image: without this filter X-Api-Key appeared in clear text in every log line.
+    caddyfile = (DEPLOY / "Caddyfile").read_text(encoding="utf-8")
+    log_block = caddyfile[caddyfile.index("\tlog {"):]
+    assert "format filter" in log_block and "wrap json" in log_block
+    assert "request>headers>X-Api-Key delete" in log_block    # Go canonicalises X-API-Key to X-Api-Key
+
+
 def test_images_are_pinned():
     for name, service in COMPOSE["services"].items():
         if name == "api":
@@ -72,6 +81,8 @@ FAKE_DOCKER = r"""#!/usr/bin/env bash
 echo "docker $*" >>"$FAKE/calls"
 args=" $* "
 if [[ "$args" == *" compose "* ]]; then
+  # Like the real one: compose fails at start if it can't read its working directory.
+  ls . >/dev/null 2>&1 || { echo "docker compose: stat .: permission denied" >&2; exit 1; }
   case "$args" in
     *" ps -q api "*) echo cid ;;
     *" pull "*) [[ " $(cat "$FAKE/missing_images" 2>/dev/null) " == *" $IMAGE_TAG "* ]] && exit 1 ;;
@@ -124,7 +135,8 @@ def server(tmp_path):
         path.write_text(body, encoding="utf-8")
         path.chmod(0o755)
 
-    def run(*command: str, ssh: str | None = None, **settings: str) -> subprocess.CompletedProcess:
+    def run(*command: str, ssh: str | None = None, locked_dir: Path | None = None,
+            **settings: str) -> subprocess.CompletedProcess:
         for name, value in settings.items():
             (fake / name).write_text(value, encoding="utf-8")
         env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE": str(fake), "VERIFACT_HOME": str(home),
@@ -132,7 +144,13 @@ def server(tmp_path):
         if ssh is not None:        # as the CI key runs it: command="/opt/verifact/deploy.sh --ci"
             env["SSH_ORIGINAL_COMMAND"] = ssh
             command = ("--ci",)
-        return subprocess.run([BASH, str(DEPLOY / "deploy.sh"), *command], env=env, capture_output=True, text=True)
+        argv = [BASH, str(DEPLOY / "deploy.sh"), *command]
+        if locked_dir is not None:
+            # Start inside a directory this user can't read, as `sudo -u deploy` from /home/azureuser
+            # does. A process can't chdir into a mode-000 directory, so enter it first, then lock it.
+            locked_dir.chmod(0o700)
+            argv =[BASH, "-c", 'cd "$1" && chmod 000 . && shift && exec "$@"', "_", str(locked_dir), *argv]
+        return subprocess.run(argv, env=env, capture_output=True, text=True)
 
     def state(name: str) -> str | None:
         path = home / "state" / name
@@ -198,6 +216,23 @@ def test_the_ci_key_can_only_deploy_roll_back_or_look(server, command):
     assert result.returncode == 1
     assert " pull " not in server.calls()
     assert server.state("current") is None
+
+
+@needs_bash
+@pytest.mark.skipif(os.name != "nt" and os.geteuid() == 0, reason="root can read any directory")
+def test_runs_from_a_directory_the_deploy_user_cannot_read(server, tmp_path):
+    # `sudo -u deploy /opt/verifact/deploy.sh` from /home/azureuser (mode 750) failed on the first real
+    # deploy: docker compose could not stat the working directory. deploy.sh must cd to its home first.
+    admin_home = tmp_path / "azureuser"
+    admin_home.mkdir()
+    try:
+        result = server("deploy", A, locked_dir=admin_home)
+        assert result.returncode == 0, result.stderr
+        assert server.state("current") == A
+        status = server("status", locked_dir=admin_home)
+        assert status.returncode == 0 and "api:      healthy" in status.stdout, status.stderr
+    finally:
+        admin_home.chmod(0o700)     # so pytest can delete it
 
 
 @needs_bash

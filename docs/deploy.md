@@ -4,6 +4,9 @@ One small Linux VM runs the API behind Caddy (HTTPS), with Redis beside it. Ever
 `main` builds the image (CI), publishes it, and deploys it. If the new version doesn't pass its
 health check, it rolls back by itself.
 
+**Live:** <https://verifact-ritikesh.duckdns.org> (`/health`, `/version`, `POST /verify`, docs at `/docs`).
+The setup steps below use `verifact-xyz` as a placeholder name; this deployment's is `verifact-ritikesh`.
+
 ```
 GitHub merge → CI → Publish image (GHCR, sha-<commit>) → Deploy workflow
                                                            │ Tailscale (private network)
@@ -189,6 +192,10 @@ sudo install -d -o deploy -g deploy -m 750 /opt/verifact /opt/verifact/state
 sudo -u deploy git clone https://github.com/the-rogue-developer/verifact.git /opt/verifact/repo
 sudo install -o deploy -g deploy -m 750 /opt/verifact/repo/deploy/deploy.sh /opt/verifact/deploy.sh
 ```
+- You run `deploy.sh` as `sudo -u deploy …`, usually from your own home folder. `sudo` keeps that
+  working directory, and `/home/azureuser` (mode 750) is unreadable to `deploy`, so `docker compose`
+  can't start there. `deploy.sh` and `parity.sh` therefore `cd /opt/verifact` first. A copy installed
+  before 2026-12-06 lacks this: reinstall it with the `install` line above.
 
 **The CI key may only run `deploy.sh deploy | rollback | status`.** Paste the one line from `verifact-deploy.pub` where shown:
 ```bash
@@ -220,7 +227,10 @@ sudo -u deploy nano /opt/verifact/.env
 
 ### 8. GitHub: package visibility, environment, secrets
 1. **Package public:** github.com → your profile → **Packages** → `verifact-api` → **Package settings** → *Change visibility* → **Public**.
-2. **Environment:** repo → **Settings → Environments → New environment** `production`.
+2. **Environment:** repo → **Settings → Environments → New environment** `verifact-production`.
+   - The name must match `environment: name:` in `.github/workflows/deploy.yml` exactly. A job that names
+     an environment that doesn't exist gets an empty one created for it, with no secrets, so the deploy
+     fails at the Tailscale step.
    - *Deployment branches and tags*: **Selected branches** → `main`.
    - Optional: *Required reviewers* → yourself. Each deploy then waits for your click; good during the viva week.
 3. **Pin the server's identity for CI.** On your laptop, connected to Tailscale:
@@ -229,15 +239,30 @@ sudo -u deploy nano /opt/verifact/.env
    ```
    Compare the fingerprint with the one the server reports: `ssh azureuser@verifact-vm 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'`.
    Use the IP, not the name: it's what CI connects to, and the known-hosts line must match it.
-4. **Environment secrets** (production → *Add environment secret*), or with the GitHub CLI from the repo folder:
+4. **Environment secrets and variable** (verifact-production → *Add environment secret* / *Add environment
+   variable*), or with the GitHub CLI from the repo folder:
    ```bash
-   gh secret set DEPLOY_SSH_KEY     --env production < ~/.ssh/verifact-deploy        # the PRIVATE key file
-   ssh-keyscan -t ed25519 100.x.y.z | gh secret set DEPLOY_KNOWN_HOSTS --env production
-   gh secret set DEPLOY_HOST        --env production --body "100.x.y.z"
-   gh secret set TS_OAUTH_CLIENT_ID --env production      # paste when asked
-   gh secret set TS_OAUTH_SECRET    --env production      # paste when asked
-   gh variable set API_URL          --env production --body "https://verifact-xyz.duckdns.org"
+   gh secret set DEPLOY_SSH_KEY     --env verifact-production < ~/.ssh/verifact-deploy   # the PRIVATE key file
+   ssh-keyscan -t ed25519 100.x.y.z | gh secret set DEPLOY_KNOWN_HOSTS --env verifact-production
+   gh secret set DEPLOY_HOST        --env verifact-production --body "100.x.y.z"
+   gh secret set TS_OAUTH_CLIENT_ID --env verifact-production      # paste when asked
+   gh secret set TS_OAUTH_SECRET    --env verifact-production      # paste when asked
+   gh variable set API_URL          --env verifact-production --body "https://verifact-ritikesh.duckdns.org"
    ```
+
+   | Name | Kind | Value | Used by `deploy.yml` for |
+   |---|---|---|---|
+   | `DEPLOY_SSH_KEY` | secret | private half of `verifact-deploy` | logging in as `deploy` (forced command) |
+   | `DEPLOY_KNOWN_HOSTS` | secret | the VM's `ssh-keyscan` line | pinning the server's host key |
+   | `DEPLOY_HOST` | secret | the VM's Tailscale IP | where to connect, and the Tailscale ping |
+   | `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET` | secret | the `tag:ci` OAuth client (step 3.5) | joining the tailnet |
+   | **`API_URL`** | **variable** | **`https://verifact-ritikesh.duckdns.org`** | the deployment link GitHub shows, and the final check: `/health` must answer and `/version` must report the deployed commit |
+
+   - `API_URL` is a *variable*, not a secret, because it's public. GitHub would print a secret as `***`,
+     including in the job summary and on the deployment link.
+   - Write it with `https://` and without a trailing `/`. The workflow appends `/health` and `/version`.
+   - All six belong to the environment, not to the repository. Only jobs that name `verifact-production`
+     (and run on `main`) can read them.
 
 ### 9. First deploy (by hand, on the server)
 The image of the commit must already be published: the *Publish image* run for that commit is green.
@@ -259,13 +284,16 @@ sudo -u deploy HEALTH_TIMEOUT=1800 /opt/verifact/deploy.sh deploy "$COMMIT"
 
 ## Part 2: operating it
 
+The day-to-day runbook (status, logs, resources, firewall checks, updates, what never to do by hand) is
+[`operations.md`](operations.md). In short:
+
 | Task | How |
 |---|---|
 | Deploy | Merge to `main`. CI → *Publish image* → *Deploy* (approve it if you set a reviewer). |
 | Deploy an older commit | Actions → Deploy → Run workflow → `deploy` + the full SHA. |
 | Roll back | Actions → Deploy → Run workflow → `rollback`, or on the server `sudo -u deploy /opt/verifact/deploy.sh rollback` |
 | Status | `sudo -u deploy /opt/verifact/deploy.sh status` |
-| Logs | `sudo -u deploy docker compose -p verifact logs --tail 100 api` (message text is never logged) |
+| Logs | `sudo docker logs --tail 100 verifact-api-1` (message text is never logged; Caddy's log drops the API key header) |
 | Changed `.env` | `sudo -u deploy /opt/verifact/deploy.sh reload` |
 | Empty the cache | `sudo -u deploy /opt/verifact/deploy.sh flush-cache` |
 | `deploy.sh` itself changed | `sudo install -o deploy -g deploy -m 750 /opt/verifact/repo/deploy/deploy.sh /opt/verifact/deploy.sh` (on purpose by hand: CI can't change what its key may run) |
@@ -290,31 +318,58 @@ Deploys have about 35 s of downtime. Running the new version beside the old one 
 - Fact-check article text (`test_time`, NewsMeter, the challenge sets) is **never copied to the server, not even temporarily**.
 - `parity.sh` refuses to run if anything else is in its data folder.
 
+**1. Laptop → server** (PowerShell or Git Bash, from the repo folder, Tailscale connected):
 ```bash
-# laptop → server, over Tailscale
-ssh azureuser@verifact-vm 'sudo install -d -o deploy -g deploy /opt/verifact/parity/data/processed/fever /opt/verifact/parity/data/processed/hindi'
-scp data/processed/fever/dev.jsonl azureuser@verifact-vm:/tmp/dev.jsonl
-scp data/processed/hindi/translated_test.jsonl azureuser@verifact-vm:/tmp/translated_test.jsonl
-ssh azureuser@verifact-vm 'sudo install -o deploy -g deploy -m 640 /tmp/dev.jsonl /opt/verifact/parity/data/processed/fever/dev.jsonl && sudo install -o deploy -g deploy -m 640 /tmp/translated_test.jsonl /opt/verifact/parity/data/processed/hindi/translated_test.jsonl && rm /tmp/dev.jsonl /tmp/translated_test.jsonl'
-# on the server, in tmux (about an hour; the API is stopped meanwhile)
-tmux new -s parity
-sudo -u deploy /opt/verifact/repo/deploy/parity.sh azure
-# laptop: fetch the report, then commit it
-ssh azureuser@verifact-vm 'sudo cat /opt/verifact/parity/results/onnx_parity_azure.json' > results/serving/onnx_parity_azure.json
-# server: free the disk afterwards
-ssh azureuser@verifact-vm 'sudo rm -rf /opt/verifact/parity/bundle'
+scp data/processed/fever/dev.jsonl data/processed/hindi/translated_test.jsonl azureuser@verifact-vm:/tmp/
 ```
+
+**2. On the server** (`ssh azureuser@verifact-vm`):
+```bash
+# Every level owned by deploy: `install -d` gives missing parent folders to root, and parity.sh
+# (running as deploy) must create parity/bundle and parity/results.
+sudo install -d -o deploy -g deploy -m 750 /opt/verifact/parity /opt/verifact/parity/data \
+  /opt/verifact/parity/data/processed /opt/verifact/parity/data/processed/fever /opt/verifact/parity/data/processed/hindi
+sudo install -o deploy -g deploy -m 640 /tmp/dev.jsonl /opt/verifact/parity/data/processed/fever/dev.jsonl
+sudo install -o deploy -g deploy -m 640 /tmp/translated_test.jsonl /opt/verifact/parity/data/processed/hindi/translated_test.jsonl
+rm /tmp/dev.jsonl /tmp/translated_test.jsonl
+sudo find /opt/verifact/parity/data -type f          # must list exactly these two files
+# In tmux, so a dropped SSH connection doesn't stop it. About an hour; the API is down meanwhile
+# (UptimeRobot will alert). Detach with Ctrl-b d, reattach with: tmux attach -t parity
+tmux new -s parity
+cd / && sudo -u deploy /opt/verifact/repo/deploy/parity.sh azure 2>&1 | tee /tmp/parity_azure.log
+# afterwards: the API is back, the report exists, the host's CPU (int8 results depend on it)
+sudo -u deploy /opt/verifact/deploy.sh status
+lscpu | grep -E 'Model name|^CPU\(s\)'
+grep -o -w -E 'avx2|avx512f|avx512_vnni|avx_vnni' /proc/cpuinfo | sort -u | tr '\n' ' '; echo
+sudo install -m 644 /opt/verifact/parity/results/onnx_parity_azure.json /tmp/onnx_parity_azure.json
+sudo du -sh /opt/verifact/parity/bundle && sudo rm -rf /opt/verifact/parity/bundle    # free the disk
+```
+`cd /` first: the repo's copy of `parity.sh` (the deployed commit's) may predate the `cd` fix.
+
+**3. Server → laptop** (from the repo folder), then commit it:
+```bash
+scp azureuser@verifact-vm:/tmp/onnx_parity_azure.json results/serving/onnx_parity_azure.json
+ssh azureuser@verifact-vm 'rm /tmp/onnx_parity_azure.json'
+```
+Copy the file with `scp`. In Windows PowerShell 5.1, `ssh … 'cat …' > file` writes UTF-16, which isn't
+valid JSON for the scripts.
 
 **Latency.** Run from your laptop, through the internet, Caddy and TLS. It also records the server's own time, `latency_ms`.
 ```bash
-ssh azureuser@verifact-vm 'sudo -u deploy /opt/verifact/deploy.sh flush-cache'   # uncached means uncached
+ssh azureuser@verifact-vm 'cd / && sudo -u deploy /opt/verifact/deploy.sh flush-cache'   # uncached means uncached
 $env:VERIFACT_LOADTEST_KEY = "<your API key>"          # PowerShell; bash: export VERIFACT_LOADTEST_KEY=...
 pip install -r requirements-loadtest.txt
-python scripts/run_loadtest.py --url https://verifact-xyz.duckdns.org --label azure
+python scripts/run_loadtest.py --url https://verifact-ritikesh.duckdns.org --label azure
 ```
 - **Uncached:** each message is sent once, with 1, 2 and 3 users, so about 8 minutes on 2 vCPUs.
+  - On a server that real users share, use `--users 1 2`. Then one of the two queue places stays free
+    for them: 3 users fill the slot and both queue places, so everyone else gets 503 while it runs.
 - **Cached:** 1 request per second per user.
 - **Output:** `results/serving/loadtest_azure.json`.
+- **Rate limits.** The load test uses an API key (600/minute), so it should never see 429. To check the
+  anonymous limit (3/minute), send 4 requests without a key within a minute, using an already-cached
+  message. The 4th should get 429 with `Retry-After`. The limiter runs before the cache, so cached
+  requests count too.
 
 ---
 
@@ -342,4 +397,6 @@ python scripts/run_loadtest.py --url https://verifact-xyz.duckdns.org --label az
 | No certificate / HTTPS error | `docker compose -p verifact logs caddy`. Check that DNS points at the VM and port 80 is open in the NSG. |
 | Deploy rolled back | The workflow log shows `deploy.sh`'s output. On the server: `logs --tail 200 api`. |
 | Out of memory | `sudo dmesg | grep -i -E "oom|killed"`, then raise `API_MEM_LIMIT` in `.env` and `reload`, or resize the VM to 8 GB (VM → Size; a 2-minute stop). |
+| `deploy.sh` or `docker compose` says it can't stat / read the current directory (permission denied) | An installed `deploy.sh` older than 2026-12-06: reinstall it (Part 2, "`deploy.sh` itself changed"). Meanwhile, `cd /` before `sudo -u deploy …`. |
+| Deploy workflow fails at the Tailscale step with empty secrets | The environment named in `deploy.yml` (`verifact-production`) must be the one holding the secrets (step 8). |
 | Can't SSH | Is Tailscale up on your laptop? Is the VM running? Emergency way in: VM → Help → **Serial console**. |

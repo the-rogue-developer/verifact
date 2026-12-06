@@ -234,12 +234,19 @@ Phase 3 goes ahead without Phase 2. Where Phase 3 mentions a Phase 2 component (
 
 **3.6 Hosting**
 - Start: Hugging Face Spaces, Render or a single cloud VM (student credits).
-  M3 (in progress): one Azure for Students VM (B2als_v2: 2 vCPU, 4 GB), Caddy + DuckDNS, SSH only over
-  Tailscale, deploy on merge with health-gated rollback; see `docs/deploy.md`. HF Docker Spaces were
-  ruled out: they now need a paid plan.
+  M3 (live since 2026-12-06 at <https://verifact-ritikesh.duckdns.org>): one Azure for Students VM
+  (B2als_v2: 2 vCPU, 4 GB), Caddy + DuckDNS, SSH only over Tailscale, deploy on merge with
+  health-gated rollback; see `docs/deploy.md` and `RESULTS.md`. HF Docker Spaces were ruled out:
+  they now need a paid plan.
   - [x] Production compose, Caddyfile, `deploy.sh` (rollback), deploy workflow, `run_loadtest.py --url`
-  - [ ] Server set up and first deploy
-  - [ ] ONNX parity (FEVER dev + Hindi test only) and latency re-measured on the host; `RESULTS.md`
+  - [x] Server set up and first deploy; auto-deploy from `main` green; UptimeRobot on `/health`
+    (2026-12-06). Fixed from the first real deploy: `deploy.sh` now runs from `/opt/verifact`
+    whatever the caller's directory; the GitHub environment is `verifact-production`; Caddy's access
+    log no longer records the `X-API-Key` header. Runbook: `docs/operations.md`.
+  - [x] Latency re-measured on the host, from the laptop through the internet, Caddy and TLS
+    (`results/serving/loadtest_azure*.json`, `RESULTS.md`): uncached 8.0 s p50 / 10.1 s p95 server-side
+    at 1 user, cached ≤ 3 ms p95; anonymous 3/minute limit returns 429 as configured.
+  - [ ] ONNX parity on the host (FEVER dev + Hindi test only, `deploy/parity.sh`, run by hand on the VM)
   - [ ] Follow-up: share one ONNX session between inference slots (ONNX Runtime allows concurrent
     runs), so 2 concurrent requests fit in ~3.3 GB instead of ~4.5 GB; then revisit
     `max_concurrent_inference` on the host.

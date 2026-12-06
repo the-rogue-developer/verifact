@@ -22,7 +22,8 @@ Against a deployed server (M3), which keeps its own settings and cache:
     sent once, so every request is a cache miss. Empty the server's cache first
     (deploy.sh flush-cache): a hit in this phase is counted as a failure.
   * Cached: the messages already sent, at --cached-rate requests per second per user, so the test
-    stays inside the trusted-client rate limit.
+    stays inside the trusted-client rate limit. --cached-only skips the uncached phase: it first sends
+    every message once, one at a time (so all are cached), then runs only this phase.
   * Both the client time (Locust, through the internet, Caddy and TLS) and the server's own time
     (latency_ms in each response) are reported.
 """
@@ -80,7 +81,9 @@ def locust_stats(prefix: Path) -> dict:
 
 
 def message_slices(messages: list[str], parts: int) -> list[list[str]]:
-    """Split the messages into `parts` disjoint slices of near-equal size, in order."""
+    """Split the messages into `parts` disjoint slices of near-equal size, in order (none for 0 parts)."""
+    if parts <= 0:
+        return []
     size, extra = divmod(len(messages), parts)
     slices, start = [], 0
     for index in range(parts):
@@ -100,6 +103,31 @@ def percentiles(values: list[float]) -> dict:
         return ordered[max(0, min(len(ordered) - 1, round(q * len(ordered)) - 1))]
 
     return {"server_p50_ms": rank(0.50), "server_p95_ms": rank(0.95), "server_max_ms": ordered[-1]}
+
+
+def warm_cache(messages: list[str], send, attempts: int = 3, wait_s: float = 10.0) -> dict:
+    """Send each message once, one at a time, so every message is cached before a cached-only run.
+
+    `send(text)` returns the response body; it raises urllib.error.HTTPError on 429/503 (the server is
+    busy with other users) and is retried after `wait_s`. One request at a time keeps the shared
+    server's queue free for real users."""
+    import urllib.error
+
+    counts = {"sent": 0, "hits": 0, "misses": 0, "errors": 0}
+    for text in messages:
+        for attempt in range(attempts):
+            try:
+                body = send(text)
+            except urllib.error.HTTPError as error:
+                if error.code in (429, 503) and attempt < attempts - 1:
+                    time.sleep(wait_s)
+                    continue
+                counts["errors"] += 1
+                break
+            counts["sent"] += 1
+            counts["hits" if body.get("cached") else "misses"] += 1
+            break
+    return counts
 
 
 def run_locust(url: str, users: int, seconds: int, prefix: Path, env: dict) -> dict:
@@ -126,8 +154,13 @@ def remote(args: argparse.Namespace, messages: list[str]) -> dict:
                "server": {key_: model.get(key_) for key_ in ("verifier_backend", "reranker_backend",
                                                              "threads_per_request", "max_concurrent_inference")},
                "runs": []}
-    users_list = args.users or [1, 2, 3]
+    users_list = [] if args.cached_only else (args.users or [1, 2, 3])
     sent: list[str] = []
+    if args.cached_only:
+        # Re-measure only the cached phase, e.g. when an uncached run left some messages uncached.
+        results["warm"] = warm_cache(messages, lambda text: post(url, text, key))
+        print(json.dumps({"warm": results["warm"]}), flush=True)
+        sent = list(messages)
     for users, chunk in zip(users_list, message_slices(messages, len(users_list))):
         chunk_file, times_file = logs / f"remote_{args.label}_uncached_{users}.json", logs / f"times_{users}.json"
         chunk_file.write_text(json.dumps(chunk, ensure_ascii=False), encoding="utf-8")
@@ -174,6 +207,9 @@ def main(argv: list[str] | None = None) -> dict:
                         help="environment variable holding the API key (--url)")
     parser.add_argument("--cached-users", nargs="*", type=int, default=[2, 4], help="(--url)")
     parser.add_argument("--cached-rate", type=float, default=1.0, help="requests/s per user, cached phase (--url)")
+    parser.add_argument("--cached-only", action="store_true",
+                        help="(--url) skip the uncached phase: send every message once, one at a time, so all "
+                             "are cached, then run only the cached phase")
     args = parser.parse_args(argv)
     if args.url:
         messages = json.loads(Path(args.messages).read_text(encoding="utf-8"))

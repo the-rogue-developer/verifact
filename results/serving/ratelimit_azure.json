@@ -1,0 +1,15 @@
+{
+ "host": "verifact-ritikesh.duckdns.org",
+ "git_sha": "d13626a6df24fd71626a3425b0f02d12e665ef7f",
+ "configured": {"anonymous": ["3/minute", "60/day"], "api_key": ["600/minute", "20000/day"]},
+ "anonymous_check": {
+  "method": "4 POST /verify without an API key within ~6 s, same already-cached message, from the laptop",
+  "checked_at": "2026-12-06T12:56:10Z",
+  "requests": [{"n": 1, "status": 200, "cached": true}, {"n": 2, "status": 200, "cached": true},
+               {"n": 3, "status": 200, "cached": true}, {"n": 4, "status": 429, "retry_after": "58"}]
+ },
+ "api_key_check": {
+  "method": "every keyed load-test request (loadtest_azure.json, loadtest_azure_cached.json); peak rate 4 requests/s = 240/minute",
+  "responses_429": 0
+ }
+}

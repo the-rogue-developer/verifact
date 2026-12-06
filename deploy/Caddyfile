@@ -30,8 +30,14 @@
 	}
 
 	log {
-		# Status, timing and path only: the request body (the user's message) is never logged.
+		# One JSON line per request: status, duration, path, client address and request headers. The body
+		# (the user's message) is never logged. Caddy redacts only Cookie and Authorization headers by
+		# itself, so the API key header is deleted here: without this, every trusted client's key would be
+		# written to the server's logs in clear text.
 		output stdout
-		format json
+		format filter {
+			wrap json
+			request>headers>X-Api-Key delete
+		}
 	}
 }

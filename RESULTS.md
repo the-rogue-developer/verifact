@@ -820,10 +820,122 @@ evidence passages and their order were identical to amd64. The largest probabili
 timings (model loading 265 s, 13–16 min per message) say nothing about real ARM hosts. CI builds
 and smoke-tests the image on native arm64 runners.
 
-## Deployment host (Task 3.6, M3; in progress)
+## Deployment host (Task 3.6, M3)
 
-Host: an Azure for Students VM, Standard_B2als_v2 (2 AMD vCPUs, 4 GB), Ubuntu 24.04. Measurements
-follow once it is set up (`docs/deploy.md`, Part 3).
+**Live since 2026-12-06: <https://verifact-ritikesh.duckdns.org>** (`/health`, `/version`,
+`POST /verify`). Measured commit: `d13626a`. Setup in `docs/deploy.md`, runbook in `docs/operations.md`.
+
+### Architecture
+
+```
+merge to main → CI (ruff, pytest, image build amd64 + arm64, smoke test, no-secrets check)
+             → Publish image: ghcr.io/the-rogue-developer/verifact-api:sha-<12>
+             → Deploy workflow (GitHub environment verifact-production, main only)
+                 │ runner joins the tailnet as tag:ci (may reach tag:server:22 only)
+                 ▼ ssh deploy@VM: forced command deploy.sh --ci (deploy | rollback | status), host key pinned
+internet ──80/443──▶ Caddy (Let's Encrypt) ──▶ api:8000 (uvicorn) ──▶ Redis (cache + rate-limit counters)
+                     Azure VM B2als_v2, Central India, Ubuntu 24.04
+```
+
+| Part | What | Why |
+|---|---|---|
+| Host | Azure for Students, Standard_B2als_v2: 2 AMD vCPUs (burstable), 4 GB, x86; Central India, no availability zone; 32 GiB Standard SSD; static IP | Cheapest 4 GB size the subscription may use, nearest region; same CPU type as every earlier measurement. ~$24/month of the $100 credit |
+| HTTPS | Caddy, certificate from Let's Encrypt, DuckDNS name; HSTS and security headers; 64 KB body cap | Free domain and automatic certificates. Only Caddy publishes ports (80, 443) |
+| SSH | Tailscale only: no port 22 in the Azure NSG; ufw allows 22 on `tailscale0` only | Nothing but HTTP(S) is reachable from the internet, not even for CI |
+| Deploy | `deploy.sh deploy <sha>`: check out the commit's `deploy/` files, pull its image, start it, wait for Docker's health check | Compose file, Caddyfile and code always match |
+| Rollback | Not healthy within the timeout, or > 2 restarts (crash loop): start the previous commit again, exit 1, workflow red. The workflow then checks the public `/health` and that `/version` reports the deployed commit | A bad merge never stays live |
+| Monitoring | UptimeRobot on `/health` every 5 minutes | Email when the site is down |
+
+**Start time on the VM:** cold start ~**115 s** to healthy (M2 on the laptop: 35 s warm). A deploy has
+about this much downtime: running two versions side by side would need twice the memory.
+
+**Fixed after the first real deploy (this PR):**
+- `deploy.sh` failed when run as `sudo -u deploy` from `/home/azureuser`, because `docker compose` can't
+  start in a directory it can't read. It now does `cd /opt/verifact` first; a test runs it from a
+  mode-000 directory.
+- The workflow's GitHub environment is `verifact-production`, where the secrets are.
+- Caddy's access log recorded the `X-API-Key` header in clear text: Caddy redacts only
+  Cookie/Authorization headers by itself. Checked with the pinned Caddy 2.11.9 image; a log filter now
+  deletes the header (tested the same way, plus a config test).
+
+### Latency on the host (2026-12-06)
+
+From the development laptop (home connection, India) through the internet, Caddy and TLS, with the
+66 relevance messages and the load-test API key. *Server* = the API's own `latency_ms` in each response;
+it includes waiting for the inference slot. *Client* = Locust, from sending the request to receiving
+the whole response. Files: `results/serving/loadtest_azure.json` (main run, 12:40–12:50 UTC) and
+`loadtest_azure_cached.json` (cached re-run, `--cached-only`).
+
+Load was kept modest on the shared server: uncached at 1 and 2 users (`--users 1 2`, so one of the two
+queue places stays free for real users), cached at 1 request/s per user.
+
+| Mode | Users | OK / sent | Server p50 / p95 / max | Client p50 / p95 | Failures |
+|---|---|---|---|---|---|
+| uncached | 1 | 33 / 33 | **8.0 s / 10.1 s** / 28.6 s | 8.3 s / 18 s | 0 |
+| uncached | 2 | 21 / 33 | **16.7 s / 18.5 s** / 19.6 s | not meaningful: Locust's percentiles include the 12 instant failures | 12 no response, in 1 s at 12:48:58 |
+| cached (re-run) | 2 | 60 / 60 | **1.6 ms / 2.9 ms** / 3.3 ms | 130 ms / 280 ms | 0 |
+| cached (re-run) | 4 | 103 / 103 | **1.6 ms / 2.9 ms** / 106 ms | 250 ms / 1.9 s | 0 |
+
+- **Uncached, one user: 8.0 s p50.** M1.5's simulated 2-vCPU host predicted 7.3 s p50 / 8.0 s p95:
+  the p50 is within ~10%, the p95 (10.1 s) is higher. 31 of 33 requests took ≤ 10.1 s. The two outliers (17.3 s and 28.6 s, server time)
+  include slot waiting; a real user's request ahead in the queue, or CPU-credit throttling of the
+  burstable VM, would both look like this, and the client can't tell which.
+- **Uncached, two users: ~2× the latency.** There is one inference slot (memory), so each request
+  waits for the other: 16.7 s p50 ≈ 2 × 8 s. Throughput stays at one request per ~8 s.
+- **Cached: the API answers in ≤ 3 ms (p95).** The client-side times are the laptop's network, not
+  the server. Breakdown of single cached requests:
+  - On a kept-alive connection, a request is one round trip plus the server time: time to first
+    byte minus server time was 86–181 ms over 10 requests. The 2.8 KB body arrives in < 1 ms. TCP
+    connect, also one round trip, is 110–170 ms from this laptop.
+  - A new connection adds DNS (1–26 ms), TCP (110–265 ms) and TLS (115–630 ms). One handshake took
+    **7.5 s**, and one TCP connect 2.3 s. Those are the backoff times of retransmitted packets
+    (1 + 2 + 4 s), i.e. packet loss on the path.
+  - The same laptop's link is slow and jittery to a neutral host as well: to Cloudflare's edge, TCP
+    connect took 86–333 ms and one request took 1.9 s.
+  - Locust reuses one connection per user (a `requests` session), and the client is idle at 4
+    requests/s. So the 1.9 s p95 at 4 users is the client's network path (loss and retransmits), not
+    server latency. Server-edge latency can be read from Caddy's per-request `duration`
+    (`docs/operations.md`).
+  - Once, server time for cached requests rose to 93–328 ms for ~10 s: the API was sharing both
+    vCPUs with someone's uncached request at that moment.
+- **Errors.**
+  - **503: 1**, in the first cached run. Cache misses (see the next bullet) were in flight with 4 users,
+    and the slot plus both queue places were full. That's load shedding working as configured
+    (`max_queue: 2`).
+  - **No response: 20** (12 at the end of the 2-user uncached run, 8 at the start of the first cached
+    run), all within ~7 s (12:48:58–12:49:05 UTC). The API didn't restart (`started_at` unchanged) and
+    no deploy ran. Given the packet loss above, the laptop's link is the likely cause, but this isn't
+    proven from the client.
+  - The 12 messages lost there were never cached. They were computed during the first cached run
+    (5 "expected a cache hit" failures, server p95 9.4 s), which is why the cached phase was re-run
+    with `--cached-only` (warm-up: 64 hits, 2 misses, then 0 failures).
+- **Rate limits work as configured** (`results/serving/ratelimit_azure.json`):
+  - Anonymous `3/minute`: four keyless requests within ~6 s (an already-cached message) got
+    200, 200, 200, **429 with `Retry-After: 58`**. The limiter runs before the cache, so cached
+    requests count too.
+  - API key `600/minute`: no 429 in any keyed run; the peak was 4 requests/s = 240/minute.
+  - The daily limits (60 and 20,000) were not exercised.
+
+### ONNX parity on the host
+
+*Pending:* run by hand on the VM with `deploy/parity.sh` (FEVER dev and the Hindi test only,
+`docs/deploy.md` Part 3). The report will be `results/serving/onnx_parity_azure.json`, compared below
+with the laptop's numbers for the same two sets.
+
+### Known limitations of the deployment
+
+1. **Uncached latency is ~8 s (p50) for a single user**, and a second concurrent user waits for the
+   first (one inference slot): ~17 s. The cross-encoder re-ranker dominates (M1.5: every smaller
+   re-rank depth loses cross-lingual evidence). Cached answers are instant. Sharing one ONNX session
+   between two slots is a ROADMAP follow-up.
+2. **Stage 3b is over-confident on same-topic passages that don't address the claim** (see *Known
+   limitations of the production verifier*, Task 1.4): when the knowledge base only has such a
+   passage, a claim that should be UNVERIFIED can come out TRUE or FALSE. The live API has the same
+   behaviour.
+3. One VM, no redundancy; downtime during each deploy; the burstable CPU can be throttled after long
+   busy periods; DuckDNS for the name. The credit lasts about 4 months at 24/7.
+
+### Serving settings (measured before the deploy)
 
 - **Memory sets the serving settings.** Measured in Docker on the laptop on 2026-12-06:
   - With `max_concurrent_inference: 2` the API holds **4.47 GB** (RSS) idle and peaks at about

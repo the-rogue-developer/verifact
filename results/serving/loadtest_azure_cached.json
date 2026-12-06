@@ -1,0 +1,53 @@
+{
+ "label": "azure_cached",
+ "mode": "remote",
+ "host": "verifact-ritikesh.duckdns.org",
+ "git_sha": "d13626a6df24fd71626a3425b0f02d12e665ef7f",
+ "messages": 66,
+ "server": {
+  "verifier_backend": "onnx-fp32",
+  "reranker_backend": "pytorch",
+  "threads_per_request": 2,
+  "max_concurrent_inference": 1
+ },
+ "runs": [
+  {
+   "mode": "cached",
+   "users": 2,
+   "rate_per_user": 1.0,
+   "seconds": 30,
+   "requests": 60,
+   "failures": 0,
+   "p50_ms": 130.0,
+   "p95_ms": 280.0,
+   "p99_ms": 310.0,
+   "mean_ms": 135.6,
+   "rps": 2.06,
+   "server_p50_ms": 1.6,
+   "server_p95_ms": 2.9,
+   "server_max_ms": 3.3
+  },
+  {
+   "mode": "cached",
+   "users": 4,
+   "rate_per_user": 1.0,
+   "seconds": 30,
+   "requests": 103,
+   "failures": 0,
+   "p50_ms": 250.0,
+   "p95_ms": 1900.0,
+   "p99_ms": 2200.0,
+   "mean_ms": 410.5,
+   "rps": 3.5,
+   "server_p50_ms": 1.6,
+   "server_p95_ms": 2.9,
+   "server_max_ms": 105.7
+  }
+ ],
+ "warm": {
+  "sent": 66,
+  "hits": 66,
+  "misses": 0,
+  "errors": 0
+ }
+}

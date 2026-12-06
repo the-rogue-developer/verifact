@@ -280,6 +280,88 @@ sudo -u deploy HEALTH_TIMEOUT=1800 /opt/verifact/deploy.sh deploy "$COMMIT"
 - Type HTTP(s), URL `https://verifact-xyz.duckdns.org/health`, every **5 minutes**, alert to your email.
 - During a deploy the API restarts and `/health` is 503 for about 35 s. An alert at that moment is expected.
 
+### 11. Telegram bot (optional, M5)
+The bot is off until you turn it on, so every step before this works without it. It polls Telegram for
+messages (outgoing connections only: no port, no webhook, no public route) and calls the API over the
+private network with its own API key, one check at a time. Design and the reasons:
+[`operations.md`](operations.md#the-telegram-bot).
+
+**Do these in order.** Each one assumes the previous one is done.
+
+1. **The PR that added the bot is merged and deployed.** *Publish image* is green for that commit, so
+   `verifact-bot:sha-<12>` exists. Its first publish creates the package `verifact-bot`, which is
+   **private**: github.com → your profile → **Packages** → `verifact-bot` → **Package settings** →
+   *Change visibility* → **Public** (the server pulls without credentials, like `verifact-api`).
+2. **Install the new `deploy.sh`** (it health-gates the bot; the old one doesn't know it exists):
+   ```bash
+   sudo install -o deploy -g deploy -m 750 /opt/verifact/repo/deploy/deploy.sh /opt/verifact/deploy.sh
+   ```
+3. **Create the bot** in Telegram: open **@BotFather** (check the blue tick) and send:
+   - `/newbot` → a display name (e.g. *VeriFact fact-check*) → a username ending in `bot`. BotFather
+     answers with the **token**. Treat it like a password: anyone with it controls the bot.
+   - `/setjoingroups` → your bot → **Disable**. The bot also leaves any group it's added to.
+   - `/setcommands` → your bot → paste:
+     ```
+     start - What this bot does, and privacy
+     help - The same as /start
+     ```
+   - `/setdescription` (shown before the first message), e.g.: *Send a claim in English, Hindi or
+     Hinglish; I check it against Wikipedia passages and show the evidence. A student project: it can be
+     wrong. Messages pass through Telegram's servers. Send /start for details.*
+4. **The token goes into `.env` without being shown or saved in your shell history** (on the server;
+   paste the token at the prompt, nothing is echoed):
+   ```bash
+   cd /
+   sudo -u deploy grep -c '^TELEGRAM_BOT_TOKEN=' /opt/verifact/.env   # 0 expected; if 1, edit that line with nano instead
+   read -rsp 'Bot token: ' T && printf 'TELEGRAM_BOT_TOKEN=%s\n' "$T" | sudo -u deploy tee -a /opt/verifact/.env >/dev/null; unset T; echo
+   ```
+5. **The bot's API key is made on the server and written straight into `.env`.** It is never shown, and
+   its SHA-256 hash is added to `VERIFACT_API_KEY_HASHES` (the API stores only hashes). Only the first 12
+   characters of the hash are printed, to recognise it later:
+   ```bash
+   sudo -u deploy python3 - <<'PY'
+   import hashlib, os, secrets
+   path = "/opt/verifact/.env"
+   lines = open(path).read().splitlines()
+   if any(l.startswith("VERIFACT_BOT_API_KEY=") and l != "VERIFACT_BOT_API_KEY=" for l in lines):
+       raise SystemExit("VERIFACT_BOT_API_KEY is already set: nothing changed")
+   key = secrets.token_urlsafe(32)                      # 256 random bits
+   digest = hashlib.sha256(key.encode()).hexdigest()
+   lines = [l for l in lines if l != "VERIFACT_BOT_API_KEY="]
+   for i, line in enumerate(lines):
+       if line.startswith("VERIFACT_API_KEY_HASHES="):  # keep the hashes already there (your load-test key)
+           old = line.split("=", 1)[1].strip()
+           lines[i] = "VERIFACT_API_KEY_HASHES=" + (old + "," if old else "") + digest
+           break
+   else:
+       lines.append("VERIFACT_API_KEY_HASHES=" + digest)
+   lines.append("VERIFACT_BOT_API_KEY=" + key)
+   with open(path + ".new", "w") as f:                 # write a copy, then swap: never a half-written .env
+       f.write("\n".join(lines) + "\n")
+   os.chmod(path + ".new", 0o600)
+   os.replace(path + ".new", path)
+   print("bot API key added; hash", digest[:12])
+   PY
+   ```
+6. **Turn the bot on and apply** (also restarts the API, which reads the new hash: ~35 s of downtime):
+   ```bash
+   printf 'COMPOSE_PROFILES=bot\n' | sudo -u deploy tee -a /opt/verifact/.env >/dev/null
+   sudo -u deploy /opt/verifact/deploy.sh reload
+   ```
+   `reload` refuses with *"… is empty in .env: nothing was changed"* if a step above was missed.
+7. **Check it:**
+   ```bash
+   sudo -u deploy /opt/verifact/deploy.sh status     # api: healthy, bot: healthy
+   sudo docker logs --tail 20 verifact-bot-1         # "bot_started" with your bot's username
+   ```
+   Then from your phone: open the bot, send `/start` (the privacy note), then one claim, e.g.
+   *Ranchi is the capital of Jharkhand.* Expect "Checking…" and, ~10 s later, the result in its place.
+
+**Turn it off:** remove `bot` from `COMPOSE_PROFILES` in `.env` (`sudo -u deploy nano /opt/verifact/.env`),
+then `reload`: the bot's container is removed. The secrets can stay in `.env`.
+**Rotate the token:** BotFather → `/revoke` → your bot → put the new token in `.env` (nano) → `reload`.
+Until then the bot exits on the old token and Docker keeps restarting it; the API is not affected.
+
 ---
 
 ## Part 2: operating it
@@ -293,17 +375,19 @@ The day-to-day runbook (status, logs, resources, firewall checks, updates, what 
 | Deploy an older commit | Actions → Deploy → Run workflow → `deploy` + the full SHA. |
 | Roll back | Actions → Deploy → Run workflow → `rollback`, or on the server `sudo -u deploy /opt/verifact/deploy.sh rollback` |
 | Status | `sudo -u deploy /opt/verifact/deploy.sh status` |
-| Logs | `sudo docker logs --tail 100 verifact-api-1` (message text is never logged; Caddy's log drops the API key header) |
+| Logs | `sudo docker logs --tail 100 verifact-api-1` (message text is never logged; Caddy's log drops the API key header); the bot: `verifact-bot-1` |
 | Changed `.env` | `sudo -u deploy /opt/verifact/deploy.sh reload` |
 | Empty the cache | `sudo -u deploy /opt/verifact/deploy.sh flush-cache` |
 | `deploy.sh` itself changed | `sudo install -o deploy -g deploy -m 750 /opt/verifact/repo/deploy/deploy.sh /opt/verifact/deploy.sh` (on purpose by hand: CI can't change what its key may run) |
 | Rotate the HF token | Make a new one → edit `.env` → `reload` → delete the old one on huggingface.co |
+| Telegram bot on / off, rotate its token | Step 11 above |
 
 **What a deploy does** (`deploy.sh deploy <commit>`):
 1. Checks out that commit's `deploy/` files, so the compose file and Caddyfile always match the code.
-2. Pulls `ghcr.io/the-rogue-developer/verifact-api:sha-<first 12>`.
-3. Recreates the API, restarting Caddy only if its file changed.
-4. Waits for Docker's health check. It fails early if the API crash-loops: a server that can't load its models exits.
+2. Pulls `ghcr.io/the-rogue-developer/verifact-api:sha-<first 12>`, and `verifact-bot` with the same tag when the bot is on.
+3. Recreates the API (and the bot), restarting Caddy only if its file changed.
+4. Waits for Docker's health checks: the API's, and the bot's when it's on. It fails early if a container
+   crash-loops: a server that can't load its models exits, and so does a bot that can't read its secrets.
 
 - **If it's healthy:** it records the commit, keeps the previous one for rollback, and removes older images.
 - **If not:** it starts the previous commit again and exits 1, so the workflow turns red.

@@ -1011,6 +1011,48 @@ reporting healthy is a ROADMAP follow-up (3.6).
 users behind one address (carrier-grade NAT). Overload is still handled by `max_queue` (503 + Retry-After),
 not by the rate limit.
 
+### Telegram bot (PR B)
+
+`python -m verifact.bot` in its own image (`Dockerfile.bot`), as the compose service `bot`. It's **off until
+turned on** on the server (`COMPOSE_PROFILES=bot` in `.env`; `docs/deploy.md` step 11), so these numbers are
+from the image run locally under the production restrictions, not from the live host yet.
+
+| | |
+|---|---|
+| How it talks | Long polling (`getUpdates`, 50 s): outgoing only, no port or webhook. `POST /verify` to `api:8000` on the private network with its own API key (stored on the server as a hash) |
+| Libraries | httpx + PyYAML only (no torch, FastAPI, pydantic or numpy; a test checks the imports). A small client for the 6 Bot API calls it uses instead of a framework: fewer dependencies, easy to mock, every line explainable |
+| Image | 207 MB uncompressed (the API image: 2.15 GB in `results/serving/image_check_amd64.json`); same pinned `python:3.12-slim` base; uid 10001; `check_image.py`: 0 findings |
+| Container | `read_only`, heartbeat on a 1 MB tmpfs, all capabilities dropped, `no-new-privileges`, `mem_limit: 128m`, secrets as files under `/run/secrets` |
+| Memory | **25.6 MiB** after `/start`, one check and a refused photo (`docker stats`, `tests/test_bot_container.py`) |
+| Fairness | One API call at a time, up to 5 waiting in the bot, then "busy". The API's own queue (1 running + 2) can't be filled by the bot alone |
+| Per-user limit | 5/minute, 200/day per Telegram user, in the bot's memory (all bot users share one API key, so the API can't tell them apart) |
+| Replies | Plain text (nothing from the corpus or the user can be read as formatting); "Checking…" edited into the result; the verdict in the web page's words with the same Hindi subtitles; per claim its best passage, source link and CC BY-SA line; no model scores; fitted to Telegram's 4,096 UTF-16 units |
+| Refused | Photos, video, voice, files and stickers ("text only"); a captioned photo ("send the text as a normal message"); groups (the bot leaves); over 2,000 characters |
+| Logs | JSON, fixed field list: never the text, a raw Telegram ID or the token. httpx's request logs are cut off (Telegram URLs contain the token) and errors are logged by type only |
+
+**Memory budget on the VM**, from `free -m` and `docker stats` on the host with the API idle (2026-12-07):
+
+| | Measured | Cap |
+|---|---|---|
+| API | 2,618 MiB | 3,600 MiB |
+| Caddy (also serves the web page) | 21 MiB | 128 MiB |
+| Redis | 9 MiB | 128 MB of data |
+| Host total used / available | 3,031 / 825 MiB of 3,856 | 2 GiB swap, 5 MiB used |
+| **Bot (measured locally)** | **~26 MiB** | 128 MiB |
+
+The bot needs about 3% of what's available, so it fits without touching the API's cap or swap.
+
+**Tests:** `tests/test_bot.py` (offline, httpx `MockTransport` for Telegram and the API): the main flow,
+commands, media and groups, the per-user limit, one-call-at-a-time and the busy refusal, every API error,
+Telegram outages and conflicts (back off, never exit), a rejected token (exit), a crashed worker, shutdown
+with waiting users, and the logs (no text, ID, token or key, even in an httpx error that contains the
+URL). `tests/test_bot_container.py` (CI image job): the built image, read-only with no capabilities and
+128 MB, against a stub Telegram and API: the whole path, clean SIGTERM (exit 0 in under 10 s), healthy
+while Telegram is unreachable, exit 2 on a rejected token, nothing secret in the logs.
+`tests/test_deploy.py`: `deploy.sh` pulls and health-gates the bot only when it's on, rolls back a release
+whose bot crash-loops or stays unhealthy, and refuses to change anything when the bot is on but a secret
+is missing.
+
 ## Analysis
 
 ### In-domain: the transformer verifier works

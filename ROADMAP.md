@@ -225,8 +225,9 @@ Phase 3 goes ahead without Phase 2. Where Phase 3 mentions a Phase 2 component (
   page (HTML/CSS/JS in `web/`, served by Caddy from the API's origin) instead of a Next.js app. The 4 GB VM
   has no room for another always-on server, and Caddy already serves files. Anonymous client, strict CSP,
   no third-party resources; the anonymous limit is now 5/minute, 200/day per IP (carrier-grade NAT).
-- [ ] **Telegram bot** (M5, PR B): long polling, its own small image and API key, private chats, text only
-  for now (screenshots need OCR, Phase 2.6).
+- [x] **Telegram bot** (M5, PR B): long polling, its own small image (httpx + PyYAML, ~26 MB of memory) and API
+  key, one API call at a time, a per-user limit, private chats, text only for now (screenshots need OCR,
+  Phase 2.6). Off by default; turned on by hand on the server (`docs/deploy.md` step 11).
 - [ ] **WhatsApp tipline** through the WhatsApp Business Cloud API (needs Meta business verification; billed per conversation).
 - [ ] **Chrome extension** (Manifest V3) that checks selected text.
 - ✅ Each channel calls the same API; rate limiting and abuse protection are in place.

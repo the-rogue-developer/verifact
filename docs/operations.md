@@ -26,13 +26,13 @@ cd /                     # see below
 | `/opt/verifact/repo` | git checkout at the **deployed** commit (detached); `deploy/` holds compose + Caddyfile |
 | `/opt/verifact/repo/web` | the web page at `/`, served by Caddy (read-only mount); changes only through a commit |
 | `/opt/verifact/state/current`, `previous` | the running commit and the one `rollback` returns to |
-| containers | `verifact-caddy-1`, `verifact-api-1`, `verifact-redis-1` |
+| containers | `verifact-caddy-1`, `verifact-api-1`, `verifact-redis-1`; `verifact-bot-1` when the bot is on |
 | volumes | `verifact_hf-cache` (models, ~3 GB), `verifact_caddy-data` (certificates) |
 
 ## Check status
 
 ```bash
-sudo -u deploy /opt/verifact/deploy.sh status        # current / previous commit, API health
+sudo -u deploy /opt/verifact/deploy.sh status        # current / previous commit, API and bot health
 curl -s https://verifact-ritikesh.duckdns.org/health; echo
 curl -s https://verifact-ritikesh.duckdns.org/version; echo   # git_sha must equal state/current
 sudo docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Image}}'
@@ -48,6 +48,7 @@ Logs are Docker's json-file, capped at 3 × 10 MB per container.
 sudo docker logs --tail 100 verifact-api-1            # JSON lines; never the message text
 sudo docker logs --since 30m verifact-caddy-1         # one JSON line per request (status, duration, uri)
 sudo docker logs --tail 50 verifact-redis-1
+sudo docker logs --tail 50 verifact-bot-1            # JSON lines; never the text, a Telegram ID or the token
 sudo journalctl -u docker --since today               # Docker engine itself
 ```
 **Server-edge latency** (time inside Caddy + API, without the client's network), last hour:
@@ -106,6 +107,48 @@ key may run). After a merge that changed `deploy/deploy.sh` has been deployed:
 sudo install -o deploy -g deploy -m 750 /opt/verifact/repo/deploy/deploy.sh /opt/verifact/deploy.sh
 ```
 
+## The Telegram bot
+
+Setup, turning it on and off, and rotating its token: [`deploy.md`, step 11](deploy.md#11-telegram-bot-optional-m5).
+
+**How it works.** `verifact-bot-1` long-polls Telegram (`getUpdates`, 50 s): only outgoing connections,
+so there is no port, webhook or public route. For each text message it calls `POST /verify` on
+`api:8000` over the private network with its own API key, **one check at a time**, with up to 5 more
+waiting in the bot. Beyond that users get "too many checks are waiting". The API serves one inference
+at a time with a queue of 2, so the bot alone can never fill the API's queue and push web users into 503s.
+Each Telegram user gets 5 checks a minute and 200 a day (the web page's anonymous limit), counted in the
+bot's memory: a restart resets them.
+
+**The bot and deploys: what fails a release and what doesn't.**
+
+| Problem | Whose fault | What happens |
+|---|---|---|
+| Crash at start, bad `configs/bot.yaml`, a secret file missing/unreadable/malformed, token rejected (401) | ours: the release or its setup | the bot exits (code 2, or 1 for a bug); Docker restarts it; `deploy.sh` sees it crash-loop or stay unhealthy and **rolls the release back** |
+| Bot enabled in `.env` but a secret is empty there | setup | `deploy.sh` refuses **before changing anything** ("… is empty in .env: nothing was changed") |
+| Telegram unreachable, slow or answering errors (5xx, 409, 429) | not ours | logged as `telegram_unreachable` / `telegram_conflict`, retried with backoff (2, 4 … 60 s); **the bot stays healthy and no deploy fails** |
+| The API down, busy or slow | the API's own gate | the user gets "server busy / can't be reached, try again"; the API's health check already gates the deploy |
+
+The rule behind it: rolling back is only useful when the new release caused the failure. A Telegram
+outage would fail every release equally, and rolling back can't fix it, so it must never fail a deploy.
+That's why the health check isn't "Telegram answered". It's a **heartbeat** file that the polling loop
+touches on every iteration, including after a failed poll and its backoff. It means "the loop is alive and
+handling errors". Docker marks the bot unhealthy when the file is older than 3 minutes (the longest
+normal gap is a 65 s poll plus a 60 s backoff). The container is read-only; the heartbeat is on a 1 MB tmpfs (`/tmp`).
+
+**Checks:**
+```bash
+sudo docker logs --since 1h verifact-bot-1 | grep -c '"check_done"'            # checks answered
+sudo docker logs --since 1h verifact-bot-1 | grep -E 'telegram_unreachable|check_failed|rate_limited|busy_refused'
+sudo docker inspect --format '{{.State.Health.Status}} restarts={{.RestartCount}}' verifact-bot-1
+```
+- `telegram_conflict` (409) means something else is polling with the same token: a second copy of the
+  bot (e.g. you ran it on the laptop with the production token), or a webhook was set. Stop the other copy.
+- Logs carry a `user` field: an 8-character code from a salted hash of the Telegram user ID. The salt is
+  random at every start, so the code can't be turned back into an ID or matched across restarts.
+- What a bot user's data looks like on the server is the same as for the web page: the result is in the
+  API's Redis cache for up to 24 h. The bot's `/start` message says so, and that messages pass through
+  Telegram's servers.
+
 ## Firewall and Tailscale checks
 
 ```bash
@@ -143,8 +186,10 @@ tailscale ip -4             # the 100.x address that DEPLOY_HOST holds
   rate-limits repeated ones. Plain `docker system prune -a` also deletes the previous image, which
   makes a rollback slow.
 - **Don't open port 22** in the NSG or ufw, and don't disable ufw. SSH goes through Tailscale only.
-- **Don't print, paste or copy secrets:** `.env` (HF token, key hashes), the deploy key, API keys. Don't
+- **Don't print, paste or copy secrets:** `.env` (HF token, bot token, key hashes), the deploy key, API keys. Don't
   put a token in the repo, the compose file, a workflow or a shell command line.
+- **Don't run the bot anywhere else with the production token** (e.g. on the laptop): two copies polling
+  one token make Telegram answer 409 to both. Make a second bot in BotFather for experiments.
 - **Don't loosen the CI key's `authorized_keys` line** (`command="/opt/verifact/deploy.sh --ci",restrict`).
 - **Don't copy fact-check data to the server** (`test_time`, NewsMeter, challenge sets); the parity data
   folder holds FEVER dev and the Hindi test only.

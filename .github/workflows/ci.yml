@@ -1,4 +1,4 @@
-# Every pull request (and main): lint, the offline tests, and the API image built natively on
+# Every pull request (and main): lint, the offline tests, and the API and bot images built natively on
 # x86-64 and ARM64 runners, then checked for secrets and smoke-tested. Nothing is pushed here
 # (see image.yml), and no secret is used, so pull requests from forks run the same checks.
 #
@@ -106,3 +106,33 @@ jobs:
           print('| platform | size | layers | user | findings |'); print('|---|---|---|---|---|')
           print(f\"| {r['platform']} | {r['size_gb']} GB | {r['layers']} layers | user {r['user']} | {len(r['findings'])} findings |\")
           " >> "$GITHUB_STEP_SUMMARY"
+      # The Telegram bot image (M5): small (httpx + PyYAML), same checks, then run the way production runs
+      # it against stand-ins for Telegram and the API (tests/test_bot_container.py).
+      - name: Build the bot image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile.bot
+          platforms: linux/${{ matrix.arch }}
+          load: true
+          push: false
+          tags: verifact-bot:ci
+          build-args: GIT_SHA=${{ github.sha }}
+          cache-from: type=gha,scope=bot-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=bot-${{ matrix.arch }}
+      - name: Bot image no-secrets check
+        run: |
+          python3 scripts/check_image.py verifact-bot:ci --out bot_image_check.json
+          python3 -c "
+          import json; r = json.load(open('bot_image_check.json'))
+          print(f\"| {r['platform']} (bot) | {r['size_gb']} GB | {r['layers']} layers | user {r['user']} | {len(r['findings'])} findings |\")
+          " >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Bot container test (read-only, no capabilities, 128 MB; stub Telegram and API)
+        env:
+          VERIFACT_BOT_IMAGE: verifact-bot:ci
+        run: |
+          pip install pytest==9.2.0
+          python -m pytest -q -s tests/test_bot_container.py

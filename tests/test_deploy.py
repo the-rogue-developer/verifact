@@ -38,6 +38,15 @@ def test_the_api_trusts_forwarded_addresses_from_caddy_only():
     assert "header_up X-Forwarded-For {remote_host}" in caddyfile   # replaced, never appended
 
 
+def test_caddy_never_logs_the_api_key():
+    # Caddy's access log records request headers and redacts only Cookie/Authorization by itself. Checked
+    # with the pinned caddy image: without this filter X-Api-Key appeared in clear text in every log line.
+    caddyfile = (DEPLOY / "Caddyfile").read_text(encoding="utf-8")
+    log_block = caddyfile[caddyfile.index("\tlog {"):]
+    assert "format filter" in log_block and "wrap json" in log_block
+    assert "request>headers>X-Api-Key delete" in log_block    # Go canonicalises X-API-Key to X-Api-Key
+
+
 def test_images_are_pinned():
     for name, service in COMPOSE["services"].items():
         if name == "api":

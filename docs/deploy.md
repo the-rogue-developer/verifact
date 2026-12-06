@@ -284,13 +284,16 @@ sudo -u deploy HEALTH_TIMEOUT=1800 /opt/verifact/deploy.sh deploy "$COMMIT"
 
 ## Part 2: operating it
 
+The day-to-day runbook (status, logs, resources, firewall checks, updates, what never to do by hand) is
+[`operations.md`](operations.md). In short:
+
 | Task | How |
 |---|---|
 | Deploy | Merge to `main`. CI → *Publish image* → *Deploy* (approve it if you set a reviewer). |
 | Deploy an older commit | Actions → Deploy → Run workflow → `deploy` + the full SHA. |
 | Roll back | Actions → Deploy → Run workflow → `rollback`, or on the server `sudo -u deploy /opt/verifact/deploy.sh rollback` |
 | Status | `sudo -u deploy /opt/verifact/deploy.sh status` |
-| Logs | `sudo -u deploy docker compose -p verifact logs --tail 100 api` (message text is never logged) |
+| Logs | `sudo docker logs --tail 100 verifact-api-1` (message text is never logged; Caddy's log drops the API key header) |
 | Changed `.env` | `sudo -u deploy /opt/verifact/deploy.sh reload` |
 | Empty the cache | `sudo -u deploy /opt/verifact/deploy.sh flush-cache` |
 | `deploy.sh` itself changed | `sudo install -o deploy -g deploy -m 750 /opt/verifact/repo/deploy/deploy.sh /opt/verifact/deploy.sh` (on purpose by hand: CI can't change what its key may run) |

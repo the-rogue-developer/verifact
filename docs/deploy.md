@@ -367,8 +367,8 @@ python scripts/run_loadtest.py --url https://verifact-ritikesh.duckdns.org --lab
 - **Cached:** 1 request per second per user.
 - **Output:** `results/serving/loadtest_azure.json`.
 - **Rate limits.** The load test uses an API key (600/minute), so it should never see 429. To check the
-  anonymous limit (3/minute), send 4 requests without a key within a minute, using an already-cached
-  message. The 4th should get 429 with `Retry-After`. The limiter runs before the cache, so cached
+  anonymous limit (5/minute since M5; it was 3/minute when M3 measured it), send 6 requests without a key
+  within a minute, using an already-cached message. The 6th should get 429 with `Retry-After`. The limiter runs before the cache, so cached
   requests count too.
 
 ---

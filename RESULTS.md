@@ -957,6 +957,60 @@ with the laptop's numbers for the same two sets.
   - So the host report's gates cover two sets, not three. Compare it with the laptop's numbers for
     the same two sets.
 
+## User channels (Task 3.4, M5)
+
+### Web page (PR A)
+
+<https://verifact-ritikesh.duckdns.org/>: a static page in `web/`, served by Caddy from the API's own origin,
+so no CORS is needed and there is no new server process. It calls `POST /verify` as an anonymous client;
+there is no API key in the page.
+
+| | |
+|---|---|
+| Files | `index.html`, `assets/app.css`, `assets/app.js`, `assets/logic.js`, `favicon.svg`, `robots.txt`: 23.8 KB, ~9 KB gzipped. No build step, no framework, no third-party scripts, fonts, CDNs or analytics |
+| Routing | Only `/`, `/assets/*`, `/favicon.svg`, `/robots.txt` are files. Every other path goes to the API exactly as before. Checked with the pinned Caddy image (`tests/test_caddy_routing.py`, run in CI): `/verify`, `/health`, `/version`, `/docs`, `/docs/oauth2-redirect`, `/redoc`, `/openapi.json` and unknown paths all reach the API unchanged |
+| Headers on the page | `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, plus `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Cache-Control: no-cache`, and the existing HSTS / nosniff / no-referrer. The CSP is **not** sent on the API paths: `/docs` (Swagger UI) loads from a CDN |
+| Rendering | Server text (claims, evidence) is set with `textContent` only, never as HTML; links only if `http(s)`. A test checks that the page contains no `innerHTML`, inline script, inline style or event-handler attributes |
+| Memory | Caddy serves the files: no new process. Caddy now has `mem_limit: 128m` |
+
+**Checked in a browser** (Chrome, against the real Caddyfile with a stub API returning a recorded live
+response): the result card, evidence links and licence lines render; **no console messages** (no CSP
+violations); a 429 shows "Try again in N s", counts down and keeps the button off until then. Two bugs
+found and fixed that way:
+- The progress box showed although `hidden`, because `display: flex` overrode it. `[hidden]` now always wins.
+- The error message appeared below the fold. It now scrolls into view, which matters on a phone.
+
+**Example claims on the page**, each sent to the live API (anonymously, at most 3 a minute) on
+2026-12-06 and returning the expected verdict:
+
+| Example | Language | Verdict | Server time |
+|---|---|---|---|
+| Ranchi is the capital of Jharkhand. | en | TRUE | 8.8 s (first try: 504, see below) |
+| Chandrayaan-3 failed to land on the Moon. | en | FALSE | 9.2 s (first try: 504) |
+| Water boils at 50 degrees Celsius at sea level. | en | FALSE | 8.1 s |
+| रांची झारखंड की राजधानी है। | hi | TRUE | 16.7 s |
+| Taj Mahal Mumbai mein hai. | hi-Latn | FALSE | 22.0 s |
+
+"ताजमहल मुंबई में है।" also returned FALSE (9.8 s) but isn't on the page. "रांची बिहार की राजधानी है" is a
+known failure and is never an example (a test enforces both).
+
+**Finding: the first requests after an idle restart time out.** The API had been up ~20 minutes after the
+VM came back from a deallocation, with no traffic. The first two uncached requests then got **504 at 30 s**,
+and the next ones took 22 s, 17 s, 10 s, 8 s; repeated later, the two 504'd messages took 8.8 s and 9.2 s.
+The models seem to need a few real requests to warm up. The page's 504 message says so. Warming up before
+reporting healthy is a ROADMAP follow-up (3.6).
+
+**What the page says about data** (checked against the code; `tests/test_web.py` ties the 24 h to `cache.ttl_s`):
+- The message is not logged: the API's log lines are limited to a fixed list of fields.
+- The claims found in it and the result are cached in Redis memory for up to 24 h, keyed by a hash of
+  the message, and not saved to disk (Redis runs with no persistence).
+- The rate limiter counts per IP address for up to a day, and Caddy's access log records the IP
+  address and User-Agent, not the message.
+
+**Anonymous rate limit raised to 5/minute, 200/day per IP** (from 3/minute, 60/day). Mobile carriers put many
+users behind one address (carrier-grade NAT). Overload is still handled by `max_queue` (503 + Retry-After),
+not by the rate limit.
+
 ## Analysis
 
 ### In-domain: the transformer verifier works

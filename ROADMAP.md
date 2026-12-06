@@ -220,10 +220,15 @@ Phase 3 goes ahead without Phase 2. Where Phase 3 mentions a Phase 2 component (
 - Feedback becomes a labelled queue for review; reviewed items go into the next training set.
 - ✅ A privacy note in the README; phone numbers and names are removed before anything is stored.
 
-**3.4 User channels**
-- **Telegram bot** first (free, easy to launch): forward a message or screenshot and get the verdict and source back.
-- **WhatsApp tipline** through the WhatsApp Business Cloud API (needs Meta business verification; billed per conversation).
-- **Web app** (Next.js) and a **Chrome extension** (Manifest V3) that checks selected text.
+**3.4 User channels** (M5)
+- [x] **Web page** at <https://verifact-ritikesh.duckdns.org/> (M5, PR A). **Deviation from the plan:** a static
+  page (HTML/CSS/JS in `web/`, served by Caddy from the API's origin) instead of a Next.js app. The 4 GB VM
+  has no room for another always-on server, and Caddy already serves files. Anonymous client, strict CSP,
+  no third-party resources; the anonymous limit is now 5/minute, 200/day per IP (carrier-grade NAT).
+- [ ] **Telegram bot** (M5, PR B): long polling, its own small image and API key, private chats, text only
+  for now (screenshots need OCR, Phase 2.6).
+- [ ] **WhatsApp tipline** through the WhatsApp Business Cloud API (needs Meta business verification; billed per conversation).
+- [ ] **Chrome extension** (Manifest V3) that checks selected text.
 - ✅ Each channel calls the same API; rate limiting and abuse protection are in place.
 
 **3.5 Monitoring and MLOps**
@@ -245,7 +250,11 @@ Phase 3 goes ahead without Phase 2. Where Phase 3 mentions a Phase 2 component (
     log no longer records the `X-API-Key` header. Runbook: `docs/operations.md`.
   - [x] Latency re-measured on the host, from the laptop through the internet, Caddy and TLS
     (`results/serving/loadtest_azure*.json`, `RESULTS.md`): uncached 8.0 s p50 / 10.1 s p95 server-side
-    at 1 user, cached ≤ 3 ms p95; anonymous 3/minute limit returns 429 as configured.
+    at 1 user, cached ≤ 3 ms p95; anonymous 3/minute limit returns 429 as configured (raised to
+    5/minute in M5).
+  - [ ] Follow-up: warm the models up before reporting healthy. After an idle restart, the first two
+    uncached requests on the host timed out (504 at 30 s), and latency settled at ~9 s only after a
+    few requests (2026-12-06, `RESULTS.md`, M5).
   - [ ] ONNX parity on the host (FEVER dev + Hindi test only, `deploy/parity.sh`, run by hand on the VM)
   - [ ] Follow-up: share one ONNX session between inference slots (ONNX Runtime allows concurrent
     runs), so 2 concurrent requests fit in ~3.3 GB instead of ~4.5 GB; then revisit

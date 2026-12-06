@@ -47,7 +47,8 @@ serving:
 api:
   max_chars: 2000                # after cleaning; longer messages get 422
   max_body_bytes: 16384          # raw request body; larger gets 413
-  cors_origins: []               # browser origins allowed to call the API (M5 adds the web app)
+  cors_origins: []               # browser origins allowed to call the API. The M5 web page is served from
+                                 # the API's own origin (Caddy), so it needs none.
   rate_limits:
     enabled: true
     anonymous: ["10/minute", "200/day"]       # per client IP

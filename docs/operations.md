@@ -24,6 +24,7 @@ cd /                     # see below
 | `/opt/verifact/deploy.sh` | the installed deploy script (a copy; see *Updating deploy.sh*) |
 | `/opt/verifact/.env` | the server's only secrets file (mode 600, owner `deploy`); never print or copy it |
 | `/opt/verifact/repo` | git checkout at the **deployed** commit (detached); `deploy/` holds compose + Caddyfile |
+| `/opt/verifact/repo/web` | the web page at `/`, served by Caddy (read-only mount); changes only through a commit |
 | `/opt/verifact/state/current`, `previous` | the running commit and the one `rollback` returns to |
 | containers | `verifact-caddy-1`, `verifact-api-1`, `verifact-redis-1` |
 | volumes | `verifact_hf-cache` (models, ~3 GB), `verifact_caddy-data` (certificates) |

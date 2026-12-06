@@ -38,6 +38,27 @@ def test_the_api_trusts_forwarded_addresses_from_caddy_only():
     assert "header_up X-Forwarded-For {remote_host}" in caddyfile   # replaced, never appended
 
 
+def test_caddy_serves_the_page_from_the_deployed_commit_with_a_memory_cap():
+    caddy = COMPOSE["services"]["caddy"]
+    assert "../web:/srv/web:ro" in caddy["volumes"]          # from git, read-only; never edited on the server
+    assert caddy["mem_limit"] == "128m"
+    assert (ROOT / "web" / "index.html").is_file()
+
+
+def test_caddyfile_routes_only_the_page_paths_to_files():
+    caddyfile = (DEPLOY / "Caddyfile").read_text(encoding="utf-8")
+    matcher = re.search(r"^\s*@page path (.+)$", caddyfile, re.M).group(1).split()
+    assert matcher == ["/", "/assets/*", "/favicon.svg", "/robots.txt"]
+    # Exactly these: /verify, /health, /version, /docs, /redoc, /openapi.json all fall through to the API.
+    fallback = caddyfile.index("\thandle {")          # the catch-all block that proxies to the API
+    page_block = caddyfile[caddyfile.index("handle @page {"):fallback]
+    assert "Content-Security-Policy" in page_block and "file_server" in page_block
+    csp = re.search(r'Content-Security-Policy "([^"]+)"', page_block).group(1)
+    assert "default-src 'none'" in csp and "connect-src 'self'" in csp and "unsafe" not in csp
+    api_block = caddyfile[fallback:]
+    assert "reverse_proxy api:8000" in api_block and "Content-Security-Policy" not in api_block
+
+
 def test_caddy_never_logs_the_api_key():
     # Caddy's access log records request headers and redacts only Cookie/Authorization by itself. Checked
     # with the pinned caddy image: without this filter X-Api-Key appeared in clear text in every log line.
@@ -62,7 +83,8 @@ def test_production_settings_load_and_fit_the_host():
     check_serving_config(cfg)
     serving, limits = cfg["serving"], cfg["api"]["rate_limits"]
     assert (serving["threads"], serving["max_concurrent_inference"], serving["max_queue"]) == (2, 1, 2)
-    assert limits["anonymous"] == ["3/minute", "60/day"]
+    # 5/minute per IP (M5): mobile carriers share one address among many users; overload is max_queue's job.
+    assert limits["anonymous"] == ["5/minute", "200/day"]
     assert limits["api_key"] == ["600/minute", "20000/day"]
     # The last request allowed to wait must start before the timeout: running + queued, at ~8 s each.
     assert (serving["max_concurrent_inference"] + serving["max_queue"]) * 8 <= serving["request_timeout_s"]

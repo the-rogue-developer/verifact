@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VeriFact: check a claim against evidence</title>
+  <meta name="description" content="Check an English, Hindi or Hinglish claim against Wikipedia evidence. A student project.">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <h1>VeriFact</h1>
+    <p class="tagline">Check a claim against evidence <span class="hi" lang="hi">किसी दावे को सबूतों से जाँचें</span></p>
+  </header>
+
+  <main>
+    <form id="check-form" class="card" novalidate>
+      <label for="message" class="label">Message to check <span class="hi" lang="hi">जाँचने के लिए संदेश</span></label>
+      <textarea id="message" name="text" rows="5" dir="auto" maxlength="4000" required
+                placeholder="Paste a message or type a claim, in English, Hindi or Hinglish"></textarea>
+      <div class="row">
+        <span id="counter" class="counter" aria-live="polite">0 / 2000</span>
+        <button id="check" type="submit" class="button">Check <span class="hi" lang="hi">जाँचें</span></button>
+      </div>
+
+      <div class="examples">
+        <p class="label small">Try an example <span class="hi" lang="hi">उदाहरण आज़माएँ</span></p>
+        <!-- Each one was checked against the live API before it was added (RESULTS.md, M5). -->
+        <button type="button" class="chip" data-example="Ranchi is the capital of Jharkhand.">Ranchi is the capital of Jharkhand.</button>
+        <button type="button" class="chip" data-example="Chandrayaan-3 failed to land on the Moon.">Chandrayaan-3 failed to land on the Moon.</button>
+        <button type="button" class="chip" data-example="Water boils at 50 degrees Celsius at sea level.">Water boils at 50 degrees Celsius at sea level.</button>
+        <button type="button" class="chip" lang="hi" data-example="रांची झारखंड की राजधानी है।">रांची झारखंड की राजधानी है।</button>
+        <button type="button" class="chip" data-example="Taj Mahal Mumbai mein hai.">Taj Mahal Mumbai mein hai.</button>
+      </div>
+    </form>
+
+    <section id="progress" class="card progress" hidden aria-live="polite">
+      <div class="spinner" aria-hidden="true"></div>
+      <div>
+        <p class="label">Checking… <span class="hi" lang="hi">जाँच हो रही है…</span> <span id="elapsed">0 s</span></p>
+        <p class="muted">A new check usually takes 8–10 s, longer when others are checking. Messages checked
+          recently come back at once.</p>
+      </div>
+    </section>
+
+    <section id="error" class="card error" hidden role="alert">
+      <p id="error-title" class="label"></p>
+      <p id="error-text"></p>
+    </section>
+
+    <section id="result" class="card" hidden aria-live="polite">
+      <h2 class="label">Result <span class="hi" lang="hi">नतीजा</span></h2>
+      <div id="verdict" class="verdict"></div>
+      <p id="note" class="muted" hidden></p>
+      <div id="claims"></div>
+    </section>
+
+    <section class="card about">
+      <h2 class="label">About this page <span class="hi" lang="hi">इस पेज के बारे में</span></h2>
+      <ul>
+        <li><strong>A student project that can be wrong.</strong> VeriFact is a B.Tech minor project. Treat a
+          result as a pointer to evidence you can read yourself, not as a final answer.</li>
+        <li><strong>A small knowledge base.</strong> Claims are checked against about 1,800 short passages,
+          mostly from English and Hindi Wikipedia. Anything they don't cover comes out as "not enough
+          evidence", and recent news is not covered at all.</li>
+        <li><strong>How it works.</strong> The message is split into claims. For each claim, matching passages
+          are found, and a language model trained for this compares them with the claim.</li>
+        <li><strong>Your data.</strong> Your message is not written to any log. The claims found in it and
+          the result are kept in the server's memory for up to 24 hours, so the same message gets an instant
+          answer, and are not saved to disk. To limit how many checks a connection can make, the server
+          counts requests per IP address (for up to a day), and its access log records your IP address and
+          browser type, but not your message. Please don't paste personal information.</li>
+        <li><strong>Licences.</strong> Evidence passages are excerpts from Wikipedia articles, available under
+          <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="noopener noreferrer">CC BY-SA 4.0</a>;
+          each one links to its article.</li>
+        <li>For developers: <a href="/docs">API documentation</a> ·
+          <a href="https://github.com/the-rogue-developer/verifact" rel="noopener noreferrer">source code</a>.</li>
+      </ul>
+    </section>
+  </main>
+
+  <template id="claim-template">
+    <article class="claim">
+      <p class="claim-label"></p>
+      <p class="claim-text" dir="auto"></p>
+      <h3 class="label small">Evidence <span class="hi" lang="hi">सबूत</span></h3>
+      <ol class="evidence"></ol>
+      <p class="muted no-evidence" hidden>No relevant passage was found for this claim.</p>
+      <details class="scores">
+        <summary>Model scores (details)</summary>
+        <p class="muted">These are the model's scores, not probabilities. It can score very high and still be
+          wrong, especially when a passage is about the same topic but doesn't address the claim.</p>
+        <dl class="score-list"></dl>
+      </details>
+    </article>
+  </template>
+</body>
+</html>

@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment:
-      name: production
+      name: verifact-production
       url: ${{ vars.API_URL }}
     steps:
       - name: Choose what to deploy

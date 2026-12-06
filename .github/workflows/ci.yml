@@ -58,6 +58,10 @@ jobs:
           HF_HUB_OFFLINE: "1"          # a test that tries to download a model fails instead of passing by luck
           TRANSFORMERS_OFFLINE: "1"
         run: python -m pytest -q
+      - name: Caddy routing (Docker, the pinned Caddy image; page vs API paths)
+        env:
+          VERIFACT_DOCKER_TESTS: "1"
+        run: python -m pytest -q tests/test_caddy_routing.py
 
   image:
     name: image (${{ matrix.arch }})

@@ -23,12 +23,14 @@ services:
       VERIFACT_DOMAIN: ${VERIFACT_DOMAIN:?set VERIFACT_DOMAIN in /opt/verifact/.env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../web:/srv/web:ro        # the web page (M5), from the deployed commit; never edited on the server
       - caddy-data:/data          # certificates: keep them, or Let's Encrypt rate limits bite after a few rebuilds
       - caddy-config:/config
     networks:
       edge:
         ipv4_address: 172.30.0.10  # fixed, so the API trusts forwarded client addresses from this proxy only
     depends_on: [api]
+    mem_limit: 128m                # uses ~30–50 MB; static files add nothing (see RESULTS.md, M5 memory budget)
     restart: unless-stopped
     logging: *logging
 
@@ -44,11 +46,12 @@ services:
       VERIFACT_API_KEY_HASHES: ${VERIFACT_API_KEY_HASHES:-}
       # Sized for B2als_v2 (2 vCPU, 4 GB): one request runs at a time with both cores (one ONNX session,
       # ~3.3 GB; two slots would load the verifier twice, ~4.5 GB). max_queue 2 keeps the last waiting
-      # request inside the 30 s timeout (3 x ~8 s). Anonymous clients get what the host can serve
-      # (~8 uncached requests a minute in total); trusted clients (X-API-Key) get more.
+      # request inside the 30 s timeout (3 x ~8 s). Anonymous clients (the web page): 5/minute per IP,
+      # because mobile carriers put many users behind one address (carrier-grade NAT); overload is
+      # handled by max_queue (503 + Retry-After), not by the rate limit. Trusted clients (X-API-Key) get more.
       # VERIFACT_SET_EXTRA (in .env) is applied last, for a one-off change without a commit.
       VERIFACT_SET: >-
-        serving.threads=2;serving.max_concurrent_inference=1;serving.max_queue=2;api.rate_limits.anonymous=[3/minute, 60/day];api.rate_limits.api_key=[600/minute, 20000/day];${VERIFACT_SET_EXTRA:-}
+        serving.threads=2;serving.max_concurrent_inference=1;serving.max_queue=2;api.rate_limits.anonymous=[5/minute, 200/day];api.rate_limits.api_key=[600/minute, 20000/day];${VERIFACT_SET_EXTRA:-}
     secrets:
       - hf_token
     volumes:

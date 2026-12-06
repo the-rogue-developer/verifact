@@ -1,0 +1,162 @@
+/* VeriFact page. Phone first; system fonts only (Android and iOS include Devanagari fonts). */
+:root {
+  --bg: #f6f7f9;
+  --card: #ffffff;
+  --text: #1c2430;
+  --muted: #5b6573;
+  --line: #dde2e8;
+  --accent: #1d4ed8;
+  --true: #166534;
+  --true-bg: #dcfce7;
+  --false: #991b1b;
+  --false-bg: #fee2e2;
+  --partly: #854d0e;
+  --partly-bg: #fef3c7;
+  --unverified: #374151;
+  --unverified-bg: #e5e7eb;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111418;
+    --card: #1b2027;
+    --text: #e6e9ee;
+    --muted: #a3acb8;
+    --line: #2e3540;
+    --accent: #8ab4ff;
+    --true: #86efac;
+    --true-bg: #14301f;
+    --false: #fca5a5;
+    --false-bg: #3a1717;
+    --partly: #fcd34d;
+    --partly-bg: #3a2c0c;
+    --unverified: #d1d5db;
+    --unverified-bg: #2a2f37;
+  }
+}
+
+* { box-sizing: border-box; }
+/* The hidden attribute must win over any display rule below (e.g. .progress is display: flex). */
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari",
+        "Nirmala UI", sans-serif;
+}
+main, .top { max-width: 44rem; margin: 0 auto; padding: 0 1rem; }
+.top { padding-top: 1.5rem; }
+h1 { margin: 0; font-size: 1.75rem; }
+h2, h3 { margin: 0 0 .5rem; font-size: 1rem; }
+.tagline { margin: .25rem 0 1rem; color: var(--muted); }
+.hi { display: block; font-size: .85em; font-weight: normal; color: var(--muted); }
+.button .hi, .chip .hi { display: inline; color: inherit; opacity: .85; margin-left: .35em; }
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  padding: 1rem;
+  margin-bottom: 1rem;
+}
+.label { font-weight: 600; margin: 0 0 .4rem; }
+.small { font-size: .9rem; }
+.muted { color: var(--muted); font-size: .9rem; margin: .25rem 0; }
+a { color: var(--accent); }
+
+textarea {
+  width: 100%;
+  min-height: 7rem;
+  padding: .6rem .7rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  resize: vertical;
+}
+textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: .6rem; }
+.counter { color: var(--muted); font-size: .9rem; }
+.counter.over { color: var(--false); font-weight: 600; }
+.button {
+  min-height: 2.75rem;
+  padding: .5rem 1.4rem;
+  font: inherit;
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+  border: 0;
+  border-radius: .5rem;
+  cursor: pointer;
+}
+@media (prefers-color-scheme: dark) { .button { color: #0b1220; } }
+.button:disabled { opacity: .45; cursor: not-allowed; }
+
+.examples { margin-top: 1rem; }
+.chip {
+  display: inline-block;
+  margin: 0 .4rem .4rem 0;
+  padding: .35rem .7rem;
+  font: inherit;
+  font-size: .9rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  cursor: pointer;
+  text-align: left;
+}
+
+.progress { display: flex; gap: 1rem; align-items: flex-start; }
+.spinner {
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 3px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+
+.error { border-color: var(--false); }
+
+.verdict {
+  padding: .8rem 1rem;
+  border-radius: .5rem;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.verdict .hi { color: inherit; }
+[data-tone="true"] { color: var(--true); background: var(--true-bg); }
+[data-tone="false"] { color: var(--false); background: var(--false-bg); }
+[data-tone="partly"] { color: var(--partly); background: var(--partly-bg); }
+[data-tone="unverified"] { color: var(--unverified); background: var(--unverified-bg); }
+
+.claim { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; }
+.claim-label {
+  display: inline-block;
+  margin: 0 0 .3rem;
+  padding: .1rem .6rem;
+  border-radius: 1rem;
+  font-size: .85rem;
+  font-weight: 600;
+}
+.claim-text { margin: 0 0 .75rem; font-weight: 600; }
+.evidence { margin: 0; padding-left: 1.25rem; }
+.passage { margin-bottom: .75rem; }
+.passage-title { margin: 0; font-weight: 600; }
+.passage-text { margin: .15rem 0; overflow-wrap: anywhere; }
+.licence { margin: 0; font-size: .8rem; color: var(--muted); }
+.licence a { color: inherit; }
+
+.scores { margin-top: .5rem; font-size: .9rem; }
+.scores summary { cursor: pointer; color: var(--muted); }
+.score-list { margin: .5rem 0 0; }
+.score-list dt { font-weight: 600; }
+.score-list dd { margin: 0 0 .4rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.about ul { margin: 0; padding-left: 1.1rem; }
+.about li { margin-bottom: .5rem; }

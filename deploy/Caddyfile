@@ -20,12 +20,32 @@
 		-Server
 	}
 
-	reverse_proxy api:8000 {
-		# Replace, never append: a client can't smuggle a fake address into the per-IP rate limits.
-		header_up X-Forwarded-For {remote_host}
-		transport http {
-			# The API answers within its own 30 s timeout (504 otherwise); this only catches a hung backend.
-			response_header_timeout 45s
+	# The web page (M5): only these paths are files from web/ (mounted read-only from the deployed
+	# commit). Every other path goes to the API exactly as before, so /verify, /health, /version,
+	# /docs, /redoc and /openapi.json (and the API's own 404s) can't change by accident.
+	@page path / /assets/* /favicon.svg /robots.txt
+	handle @page {
+		root * /srv/web
+		# Strict CSP for the page only: nothing but our own files, and fetch() only to this origin.
+		# Not on the API paths: /docs (Swagger UI) loads its script and styles from a CDN.
+		header {
+			Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			Permissions-Policy "camera=(), microphone=(), geolocation=()"
+			Cross-Origin-Opener-Policy "same-origin"
+			# Revalidate every time (ETag): tiny files, and a deploy shows up at once.
+			Cache-Control "no-cache"
+		}
+		file_server
+	}
+
+	handle {
+		reverse_proxy api:8000 {
+			# Replace, never append: a client can't smuggle a fake address into the per-IP rate limits.
+			header_up X-Forwarded-For {remote_host}
+			transport http {
+				# The API answers within its own 30 s timeout (504 otherwise); this only catches a hung backend.
+				response_header_timeout 45s
+			}
 		}
 	}
 

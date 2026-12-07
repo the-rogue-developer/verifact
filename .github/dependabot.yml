@@ -10,5 +10,10 @@ updates:
     directory: /
     schedule: {interval: monthly}
   - package-ecosystem: docker-compose
-    directory: /
+    directories: ["/", "/deploy"]   # the laptop stack and the production stack
     schedule: {interval: monthly}
+    ignore:
+      # A Postgres major version can't read the previous one's data files: it needs a dump and a restore,
+      # done on purpose (docs/operations.md, "Database"). Minor versions and digests still come.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]

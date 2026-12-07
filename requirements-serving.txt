@@ -5,6 +5,7 @@ uvicorn[standard]>=0.29
 pydantic>=2.6
 redis>=5.0
 limits>=3.10           # rate limiting (the engine behind slowapi), memory or Redis storage
+psycopg[binary]>=3.2   # the check log (M4); imported only when a database is configured
 onnx>=1.16
 onnxruntime>=1.18
 httpx                  # fastapi.testclient in the tests

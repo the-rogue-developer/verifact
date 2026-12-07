@@ -23,3 +23,7 @@ mlruns/
 
 # secrets
 .env
+# the laptop's database secret files (docker-compose.yml, profile db)
+/secrets/
+# database dumps, wherever they land by mistake (copies belong in VERIFACT_PRIVATE_DIR, outside the repo)
+*.dump

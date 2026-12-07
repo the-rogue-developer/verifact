@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 ALLOWED_FIELDS = {
     "request_id", "method", "path", "status", "latency_ms", "verdict", "language", "claims", "cache",
     "backend", "client", "error", "fallback", "seconds", "threads", "workers", "cache_backend", "limit",
-    "passages", "reason",
+    "passages", "reason", "channel", "written", "dropped", "database",
 }
 
 

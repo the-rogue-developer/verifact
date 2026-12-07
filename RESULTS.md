@@ -1062,6 +1062,57 @@ only after the API is healthy, and the real-compose test above. On the old compo
 with the incident's exact error; it also found a second bug (`docker image ls` with two repositories in
 `prune`) that would have failed every deploy once the new `deploy.sh` was installed.
 
+## Data store (Task 3.3, M4)
+
+Plan, decisions and the reasons: [`docs/plans/m4.md`](docs/plans/m4.md). PR A is the database and the
+check log; PR B (next) is the feedback loop.
+
+### Check log (PR A)
+
+| | |
+|---|---|
+| Store | Postgres 19 (pinned digest) behind the `db` profile, **off until turned on** on the server (`docs/deploy.md` step 12). Uid 70, `read_only`, no capabilities, `mem_limit: 128m`; only on an internal `data` network shared with the API (the bot and Caddy can't reach it); no published port |
+| What is stored | One row per `/verify` that passed the rate limit (also 422/503/504/500; 429s only in the logs, so a flood can't grow the table): time, channel (web / bot / api), status, verdict, language, per claim the label, confidence and passage IDs, latency, model and code versions |
+| What is not | The message or claim text, the IP address, a Telegram ID. The message is an **HMAC-SHA256** with a key file only the API can read: repeats can be counted, but a guessed text can't be confirmed (a plain hash of a short forward could be). A test dumps the whole database and searches it for the text |
+| Access | The API's role `verifact_app` may only INSERT (no SELECT, UPDATE, DELETE or DDL), from the `data` network only (`pg_hba.conf`), with `statement_timeout` 2 s. Migrations, retention and backups run as the owner over the container's socket. Tested on a live database: 5 of 5 other statements refused |
+| Never slows or breaks the API | `/verify` only puts the record on a 1,000-record queue; a writer thread inserts it. Database down or slow: the record is dropped and counted, the writer backs off 30 s. The API doesn't `depends_on` Postgres, and its secrets are a mounted folder (a missing file = check log off, not "can't create the container", the 2026-12-07 lesson). `/health` reports `"database"` but its status code ignores it |
+| Deploys | Postgres first, alone; then the migrations (numbered SQL files, checksummed, expand-only; a test refuses DROP, RENAME, ALTER COLUMN, constraints, DML), then the role's password (read inside the container: never in an argument or a log), then the API. A database problem is a warning (exit 0), never a rollback |
+| Retention, backups | Rows older than 1 year deleted nightly; then `pg_dump -Fc`, read back before it counts, kept 7 days (never fewer than the newest 3); a systemd timer with `Persistent=true` so a VM that was off catches up. Weekly copy to the laptop's private folder outside the repo |
+
+**Cost per request**, measured with `scripts/measure_checklog.py` in the API image against Postgres with
+the production settings (laptop, Docker Desktop, Ryzen 5 7530U; `results/serving/checklog_overhead.json`;
+writer figures vary by ~30% between runs):
+
+| | Measured | For scale |
+|---|---|---|
+| Added to each request (HMAC of the already cleaned message, the record, the queue put) | **0.08 ms** median, 0.21 ms p99 | an uncached check takes ~8 s on the host |
+| Writer | 299 rows/s, **1.4 ms CPU per row**, in its own thread | ~1 check per 8 s on the host: about 0.02% of a core |
+| API memory | +12 MB for psycopg, +5.5 MB with the connection open (**~18 MB**) | API cap 3,600 MiB |
+| Postgres memory | **27 MiB** idle, **31 MiB** after 7,000 rows (`docker stats`) | its cap 128 MiB |
+| Disk | 4.3 MB for 7,000 checks with two claims each, indexes included (~0.6 kB a check) | a year at 1,000 checks a day: ~220 MB; the 32 GB disk has room |
+
+**Memory on the VM before turning it on** (`free -m` by Ritikesh during a check, 2026-12-07): 3,856 MiB
+total, 2,293 used, **1,563 available**; swap 1,022 of 2,047 MiB used. The plan's rule was "stop if less
+than ~150 MiB would be available with Postgres": with ~30–50 MiB for Postgres and ~18 MiB more for the API,
+over 1.4 GiB stays available. The 1 GiB in swap is not from M4 (nothing of it runs yet); it looks like
+idle API pages pushed out at some point (on 2026-12-06 swap was at 5 MiB). Worth watching: a check that
+needs those pages back is slower. `docker stats` (it needs `sudo`) after step 12 will give the
+per-container numbers.
+
+**Tests:** `tests/test_store.py` (the record has no text field by construction, the SQL names its
+columns, the HMAC, channels, the writer: one transaction per record, back-off without a connection
+storm, a full queue and a slow database never block `submit`); `tests/test_api.py` (every answer after
+the rate limit is logged, 429 is not, no text reaches the fake database, a down or slow database never
+delays `/verify` or fails `/health`); `tests/test_migrations.py` (the expand-only rules on 37 example
+statements, numbering, CHECKSUMS, append-only, and the exact privileges of `verifact_app`);
+`tests/test_deploy.py` (`deploy.sh` with a fake `docker`: order, the password never in an argument or
+output, every database failure exits 0 without a rollback, migrations applied once and a changed one
+refused, backups checked and pruned, retention before the backup); `tests/test_deploy_compose.py` (the
+**real** compose file, Postgres image and API image with its real writer, in CI: 8 scenarios, ~100 s
+locally): migrations and a row per check, no text in a full dump, the app role denied 5 of 5, a
+rollback across an added column still writes, a stopped database leaves `/verify` under 2 s, and a
+missing secret skips the database, not the API.
+
 ## Analysis
 
 ### In-domain: the transformer verifier works

@@ -17,23 +17,26 @@ cd /                     # see below
   can't read. `deploy.sh` and `parity.sh` `cd /opt/verifact` by themselves; plain `docker` commands
   don't need it, but `cd /` is a safe habit.
 - `deploy.sh` subcommands (the script's full list): `deploy <40-hex sha>`, `rollback`, `status`,
-  `flush-cache`, `reload`, `stop-api`, `start-api`. The CI key can run only `deploy`, `rollback` and `status`.
+  `flush-cache`, `reload`, `stop-api`, `start-api`, `backup`, `nightly`. The CI key can run only `deploy`,
+  `rollback` and `status`.
 
 | Where | What |
 |---|---|
 | `/opt/verifact/deploy.sh` | the installed deploy script (a copy; see *Updating deploy.sh*) |
 | `/opt/verifact/.env` | settings and secrets (mode 600, owner `deploy`); never print or copy it |
-| `/opt/verifact/secrets/` | the bot's token and API key as files (dir `deploy` 700; files uid 10001, mode 400: only the bot reads them) |
+| `/opt/verifact/secrets/` | the bot's token and API key as files (dir `deploy` 700; files uid 10001, mode 400: only the bot reads them); `postgres_password` (uid 70, 400) |
+| `/opt/verifact/secrets/api/` | the check log's `db_password` (uid 70, gid 10001, 440) and `checklog_hmac_key` (uid 10001, 400); dir 711 |
+| `/opt/verifact/backups/` | nightly database dumps (dir 700, files 600, owner `deploy`); see *Database* |
 | `/opt/verifact/repo` | git checkout at the **deployed** commit (detached); `deploy/` holds compose + Caddyfile |
 | `/opt/verifact/repo/web` | the web page at `/`, served by Caddy (read-only mount); changes only through a commit |
 | `/opt/verifact/state/current`, `previous` | the running commit and the one `rollback` returns to |
-| containers | `verifact-caddy-1`, `verifact-api-1`, `verifact-redis-1`; `verifact-bot-1` when the bot is on |
-| volumes | `verifact_hf-cache` (models, ~3 GB), `verifact_caddy-data` (certificates) |
+| containers | `verifact-caddy-1`, `verifact-api-1`, `verifact-redis-1`; `verifact-bot-1` when the bot is on; `verifact-postgres-1` when the database is on |
+| volumes | `verifact_hf-cache` (models, ~3 GB), `verifact_caddy-data` (certificates), `verifact_pg-data` (the database) |
 
 ## Check status
 
 ```bash
-sudo -u deploy /opt/verifact/deploy.sh status        # current / previous commit, API and bot health
+sudo -u deploy /opt/verifact/deploy.sh status        # current / previous commit, API, bot and database health
 curl -s https://verifact-ritikesh.duckdns.org/health; echo
 curl -s https://verifact-ritikesh.duckdns.org/version; echo   # git_sha must equal state/current
 sudo docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Image}}'
@@ -214,6 +217,144 @@ curl -s https://verifact-ritikesh.duckdns.org/health; echo
 Then read the bot's problem in the `reload` output or `sudo docker logs verifact-bot-1`, fix it (for
 secrets: `deploy.md` step 11), and turn the bot on again. With the fixed `deploy.sh`, a bot problem no
 longer stops the API, so this should only be needed with an old installed copy of `deploy.sh`.
+
+## Database
+
+The check log (M4): Postgres behind the `db` profile, set up in [`deploy.md`](deploy.md) step 12. What it
+holds and why: [`plans/m4.md`](plans/m4.md). It is **optional for the site**: `deploy.sh` never fails or
+rolls back a deploy because of it, the API never waits for it, and `/health` stays 200 without it.
+
+```bash
+sudo -u deploy /opt/verifact/deploy.sh status         # db: healthy | down (...) | running, but the last
+                                                      # deploy said: ... | not enabled
+curl -s https://verifact-ritikesh.duckdns.org/health; echo    # "database":"ok", "database_dropped":0
+sudo docker logs --tail 50 verifact-postgres-1        # Postgres' own log; never a statement's text
+sudo docker logs verifact-api-1 2>&1 | grep checklog  # checklog_database_ok / _down, hourly checklog_summary
+```
+- `database_dropped` counts records the API dropped (database down or slow, or its 1,000-record queue
+  full) since it started. A few around a restart are expected; a growing number means a problem.
+- `"database":"down"` with the container healthy usually means the API role's password doesn't match:
+  run `reload` (it sets the password from `secrets/api/db_password` again).
+- A database problem during a deploy is a `warning: database: …` line in the Deploy run's log and in
+  `status`; the run stays green (decision: [`plans/m4.md`](plans/m4.md), question 2). The keyword
+  monitor (step 12.8) is what alerts.
+
+**Look at the data** (as the owner, on the container's socket; the API's role can't read anything):
+```bash
+sudo docker exec -it verifact-postgres-1 psql -U verifact -d verifact
+```
+```sql
+SELECT date_trunc('day', created_at) AS day, channel, count(*), round(avg(latency_ms)) AS avg_ms
+  FROM checks GROUP BY 1, 2 ORDER BY 1 DESC, 2;
+SELECT verdict, count(*) FROM checks WHERE status = 200 GROUP BY 1 ORDER BY 2 DESC;
+SELECT count(*) - count(DISTINCT message_hmac) AS repeats FROM checks WHERE status = 200;
+SELECT version, name, applied_at FROM schema_migrations ORDER BY version;
+```
+
+### Migrations
+
+Plain numbered SQL files in `deploy/migrations/`, applied by `deploy.sh` before the API starts, each in
+one transaction with its row in `schema_migrations` (version, name, SHA-256). To change the schema, add
+the next file (`0002_….sql`) and its line in `deploy/migrations/CHECKSUMS`
+(`python scripts/check_migrations.py --print-checksums`); `python -m pytest -q tests/test_migrations.py`
+checks the rules, and CI checks that merged files never change.
+- **Expand only:** new tables, indexes, views, nullable columns (or NOT NULL with a DEFAULT), grants,
+  comments. A rollback does not undo a migration, so the previous release must keep working against the
+  new schema; the API's INSERTs name their columns, so new nullable columns don't bother it.
+- **Never edit a merged migration.** `deploy.sh` refuses a file whose checksum changed after it was
+  applied (`migrations failed`), and the check log stays off until that is fixed.
+- Enum-like columns (channel, verdict, label) are plain `text` without CHECK constraints: adding a value
+  would otherwise need a DROP. The API validates them.
+- Every privilege of `verifact_app` is listed in `tests/test_migrations.py`; a new grant must be added
+  there on purpose.
+
+#### Contracting the schema
+Removing or changing something (DROP, RENAME, a type change, a new constraint, deleting rows) is never a
+migration file; the test refuses it. Do it by hand, in two releases:
+1. A release whose code no longer uses the column or table. Let it run, and be sure you won't roll back
+   to anything older.
+2. Then, as the owner: `sudo docker exec -it verifact-postgres-1 psql -U verifact -d verifact`, the
+   statement inside `BEGIN; … COMMIT;`, after a fresh `backup`. Note what you did and when in this file.
+
+### Backups
+
+`deploy.sh nightly` (the systemd timer `verifact-nightly.timer`, 02:30 IST; `Persistent=true` runs a
+missed night at the next boot) deletes check-log rows older than **1 year**, then writes
+`/opt/verifact/backups/verifact-<UTC time>.dump` (`pg_dump -Fc`; folder 700, files 600, owner `deploy`).
+Each dump is written as a hidden `.partial` file, read back with `pg_restore --list`, and only then
+renamed. Dumps older than 7 days are deleted, but the newest 3 always stay.
+```bash
+systemctl list-timers verifact-nightly.timer          # last and next run
+sudo journalctl -u verifact-nightly -n 30 --no-pager  # what the last runs did
+sudo ls -l /opt/verifact/backups
+sudo -u deploy /opt/verifact/deploy.sh backup         # one now (e.g. before contracting the schema)
+```
+
+**Weekly copy off the VM** (decision: [`plans/m4.md`](plans/m4.md), question 4). The dumps hold the
+check log, which is other people's usage data, so the laptop copy goes to a **private folder outside the
+repo**: coding tools (including AI assistants) read the repo folder. Set the folder once, as a user
+environment variable (untracked, on this laptop only):
+```powershell
+[Environment]::SetEnvironmentVariable("VERIFACT_PRIVATE_DIR", "$env:USERPROFILE\Documents\verifact-private", "User")
+```
+Each week, first on the server (over SSH): copy the newest dump to your home folder, readable by you only.
+```bash
+cd /
+f="$(sudo find /opt/verifact/backups -name 'verifact-*.dump' -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2)"
+sudo install -m 600 -o azureuser -g azureuser "$f" ~/verifact-latest.dump && ls -l ~/verifact-latest.dump
+```
+Then on the laptop (PowerShell, a new window after setting the variable):
+```powershell
+$dest = Join-Path $env:VERIFACT_PRIVATE_DIR "backups"
+if (-not $env:VERIFACT_PRIVATE_DIR) { throw "set VERIFACT_PRIVATE_DIR first (see above)" }
+New-Item -ItemType Directory -Force $dest | Out-Null
+if (git -C $dest rev-parse --show-toplevel 2>$null) { throw "$dest is inside a git repository: use a folder outside the repo" }
+scp verifact-vm:verifact-latest.dump (Join-Path $dest ("verifact-" + (Get-Date -Format yyyyMMdd) + ".dump"))
+ssh verifact-vm rm verifact-latest.dump
+Get-ChildItem $dest | Sort-Object LastWriteTime -Descending | Select-Object -First 5
+```
+Keep the last few weekly copies and delete older ones by hand.
+
+#### Test a restore
+Do this once after step 12, and after any change to backups. It restores the newest dump into a
+throwaway database in the same container and compares it with the live one; the live database is not
+touched.
+```bash
+cd /
+f="$(sudo find /opt/verifact/backups -name 'verifact-*.dump' -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2)"; echo "$f"
+sudo docker exec verifact-postgres-1 createdb -U verifact verifact_restore_test
+sudo cat "$f" | sudo docker exec -i verifact-postgres-1 pg_restore -U verifact -d verifact_restore_test --exit-on-error
+for db in verifact verifact_restore_test; do
+  sudo docker exec verifact-postgres-1 psql -X -At -U verifact -d "$db" -c \
+    "SELECT current_database(), (SELECT count(*) FROM checks), (SELECT count(*) FROM check_claims), (SELECT max(version) FROM schema_migrations)"
+done          # the same migration version; the live counts are equal or a little higher (checks since the dump)
+sudo docker exec verifact-postgres-1 dropdb -U verifact verifact_restore_test
+```
+
+#### Disaster restore
+When the data volume is lost or the VM is rebuilt. The role `verifact_app` is cluster-wide, so a dump
+doesn't contain it; it is created first.
+1. Step 12 done (new secret files if the old ones are gone: old fingerprints then can't be matched with
+   new ones, which only affects repeat counts), `db` in `COMPOSE_PROFILES`, `reload`: an empty, migrated
+   database.
+2. Copy a dump to the server (`/opt/verifact/backups/`, or from the laptop copy with `scp`), then:
+   ```bash
+   cd /
+   sudo -u deploy /opt/verifact/deploy.sh stop-api            # nothing writes during the restore
+   sudo docker exec verifact-postgres-1 dropdb -U verifact verifact
+   sudo docker exec verifact-postgres-1 createdb -U verifact verifact
+   sudo docker exec verifact-postgres-1 psql -U verifact -d verifact -c "DO \$\$ BEGIN CREATE ROLE verifact_app NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$"
+   sudo cat /opt/verifact/backups/verifact-<time>.dump | sudo docker exec -i verifact-postgres-1 pg_restore -U verifact -d verifact --exit-on-error
+   sudo -u deploy /opt/verifact/deploy.sh reload               # newer migrations, the role's password, the API
+   ```
+3. `status` (`db: healthy`) and `/health` (`"database":"ok"`).
+
+**A Postgres major version** (e.g. 19 → 20) can't read the old version's files, so Dependabot is told not
+to propose it. Do it on purpose: `backup`, copy the dump off the VM, change the image in both compose
+files in a PR and merge it. The deploy then reports `warning: database: postgres is not healthy` (the new
+version refuses the old files) while the site keeps running. On the server, remove the old container and
+volume (`sudo docker rm -f verifact-postgres-1 && sudo docker volume rm verifact_pg-data`), then follow
+*Disaster restore* from step 1 with that dump.
 
 ## Firewall and Tailscale checks
 

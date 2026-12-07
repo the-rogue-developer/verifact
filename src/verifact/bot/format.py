@@ -46,8 +46,11 @@ def start_text(cfg: dict, cache_hours: int) -> str:
         "• The bot doesn't log your text or your Telegram ID: its logs only hold a random code that "
         "changes every time the bot restarts.",
         f"• The claims found in your message and the result are kept in the server's memory for up to "
-        f"{cache_hours} hours, so the same message gets an instant answer, then dropped. They are never "
+        f"{cache_hours} hours, so the same message gets an instant answer, then dropped. The text is never "
         "written to disk.",
+        "• For statistics, the server keeps a record of each check for up to a year: the time, the "
+        "result, each claim's label, the IDs of the evidence passages, and a fingerprint of the message "
+        "that can't be turned back into its text. Never the text itself or your Telegram ID.",
         "• The chat itself stays in Telegram; you can delete it at any time.",
         "",
         DISCLAIMER,

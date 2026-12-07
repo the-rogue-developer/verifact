@@ -68,6 +68,11 @@ class Health(BaseModel):
     cache: str
     cache_reachable: bool
     error: str | None = None
+    database: str = Field("not_configured", description="The check log's database: ok, down, starting (the "
+                                                        "first seconds) or not_configured. Never affects the "
+                                                        "status code.")
+    database_dropped: int = Field(0, description="Check-log records dropped since the start (database down, "
+                                                 "slow, or the queue full).")
 
 
 class Version(BaseModel):

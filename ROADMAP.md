@@ -215,8 +215,17 @@ Phase 3 goes ahead without Phase 2. Where Phase 3 mentions a Phase 2 component (
 - [ ] Later: worker (ingestion) and app Dockerfiles with their tasks (2.2, 3.4); qdrant/opensearch with 2.1; type check (mypy); deploy to staging with the M3 host.
 - ✅ One command brings the stack up locally (`docker compose up`); CI runs on every pull request.
 
-**3.3 Data store and feedback loop**
+**3.3 Data store and feedback loop** (M4; plan and decisions: `docs/plans/m4.md`)
 - **PostgreSQL**: messages (hashed, with PII removed), claims, verdicts, evidence ids, model version, user feedback (correct/incorrect plus an optional comment).
+  - [x] **Database and check log** (M4, PR A): Postgres 19 behind the `db` profile (off until `docs/deploy.md`
+    step 12), INSERT-only app role on a private network, expand-only checksummed migrations run by
+    `deploy.sh`, a background writer that never delays or fails a request, nightly retention (1 year) and
+    checked backups (7 days), `"database"` in `/health`. **Refinement of the plan:** messages are stored as
+    an HMAC (keyed), not a plain hash, which a guess could confirm; the check log keeps no claim text at
+    all (labels and passage ids only), so it needs no PII scrubbing. Overhead: ~0.1 ms per request, ~18 MB
+    of API memory, ~30 MiB for Postgres (`RESULTS.md`, M4).
+  - [ ] **Feedback loop** (M4, PR B): 👍/👎 per check with a reason (web page and bot), stored only when
+    given, scrubbed (phone numbers, emails, links, handles, Aadhaar, PAN, UPI), text kept 180 days.
 - Feedback becomes a labelled queue for review; reviewed items go into the next training set.
 - ✅ A privacy note in the README; phone numbers and names are removed before anything is stored.
 

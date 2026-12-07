@@ -9,17 +9,22 @@
 #
 # Commands:
 #   deploy <40-hex commit>   check out that commit's deploy files, pull its images (sha-<first 12>) if
-#                            they aren't on the host yet, start redis, api and caddy and wait for the API's
-#                            health check, then start the Telegram bot (when enabled) and wait for its
-#                            health check. If either never gets healthy, go back to the commit that was
-#                            running before and exit 1
+#                            they aren't on the host yet, prepare the database (when enabled; see below),
+#                            start redis, api and caddy and wait for the API's health check, then start the
+#                            Telegram bot (when enabled) and wait for its health check. If the API or the
+#                            bot never gets healthy, go back to the commit that was running before and exit 1
 #   rollback                 deploy the previous commit again (the same health gates)
-#   status                   the running commit, the previous one, and the API's and the bot's health
+#   status                   the running commit, the previous one, and the API's, the bot's and the
+#                            database's health
 #   flush-cache              empty Redis (verdict cache + rate-limit counters), e.g. before a load test
-#   reload                   apply an edited /opt/verifact/.env (same commit): the core first, then the
-#                            bot. A bot that fails here is a setup mistake: it is stopped, the API keeps
-#                            running, and the command exits 1
+#   reload                   apply an edited /opt/verifact/.env or a replaced secret file (same commit): the
+#                            database, then the core, then the bot. A bot that fails here is a setup
+#                            mistake: it is stopped, the API keeps running, and the command exits 1
 #   stop-api | start-api     used by parity.sh, which needs the memory
+#   backup                   dump the database into /opt/verifact/backups (checked, then kept 7 days, at
+#                            least the newest 3)
+#   nightly                  retention (check log rows older than 1 year), then backup. Run by the systemd
+#                            timer deploy/systemd/verifact-nightly.timer (docs/deploy.md, step 12)
 #
 # Why the whole commit and not just the image: the compose file and Caddyfile change with the code,
 # so a rollback must restore them too. The repo is public, so the server clones it without credentials.
@@ -29,6 +34,12 @@
 # It is started only after the API is healthy, and on its own, so a bot that fails (even a compose-level
 # error, as in the incident in docs/operations.md) can never stop or interrupt the API. Its health means
 # "the polling loop is alive", not "Telegram is reachable", so a Telegram outage never fails a deploy.
+#
+# The database (M4) is enabled by `db` in COMPOSE_PROFILES, and its secrets are files (docs/deploy.md,
+# step 12). It is optional for the site, so it never gates a deploy or causes a rollback: postgres is
+# started first and on its own, then the migrations run (deploy/migrations, through the container's local
+# socket) and verifact_app gets its password; if any of that fails, a warning is logged, `status` shows it,
+# and the API starts without the check log. The exit code stays 0 (docs/plans/m4.md, question 2).
 set -euo pipefail
 
 VERIFACT_HOME="${VERIFACT_HOME:-/opt/verifact}"
@@ -38,10 +49,18 @@ VERIFACT_HOME="${VERIFACT_HOME:-/opt/verifact}"
 cd "$VERIFACT_HOME" || { printf 'deploy: error: cannot cd to %s\n' "$VERIFACT_HOME" >&2; exit 1; }
 REPO="$VERIFACT_HOME/repo"
 STATE="$VERIFACT_HOME/state"
-SECRETS="$VERIFACT_HOME/secrets"           # the bot's secret files (compose bind-mounts them, read-only)
+SECRETS="$VERIFACT_HOME/secrets"           # the bot's and the database's secret files (read-only mounts)
+BACKUPS="$VERIFACT_HOME/backups"           # database dumps (mode 700); outside the repo
 IMAGE="${VERIFACT_IMAGE:-ghcr.io/the-rogue-developer/verifact-api}"
 BOT_IMAGE="${VERIFACT_BOT_IMAGE:-ghcr.io/the-rogue-developer/verifact-bot}"
 BOT_UID="${VERIFACT_BOT_UID:-10001}"       # the bot image's user (Dockerfile.bot); it must own its secret files
+API_UID="${VERIFACT_API_UID:-10001}"       # the API image's user (Dockerfile): owns checklog_hmac_key
+API_GID="${VERIFACT_API_GID:-10001}"       # ... and its group, which may read api/db_password
+PG_UID="${VERIFACT_PG_UID:-70}"            # the postgres image's user: the database's secret files
+DB_HEALTH_TIMEOUT="${DB_HEALTH_TIMEOUT:-60}"
+BACKUP_KEEP_DAYS="${BACKUP_KEEP_DAYS:-7}"
+BACKUP_KEEP_MIN="${BACKUP_KEEP_MIN:-3}"    # always kept, however old: a VM that was off still has backups
+CHECKS_KEEP="${CHECKS_KEEP:-1 year}"       # the check log's retention (docs/plans/m4.md, question 3)
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-900}"    # seconds; a warm start takes ~35 s, a new model bundle downloads first
 BOT_HEALTH_TIMEOUT="${BOT_HEALTH_TIMEOUT:-120}"   # the bot is healthy within seconds; don't wait 15 minutes
 HEALTH_INTERVAL="${HEALTH_INTERVAL:-5}"
@@ -80,6 +99,7 @@ MAX_RESTARTS="${MAX_RESTARTS:-2}"          # a server that can't load its models
 # Not a pipe into grep -q: with pipefail, grep exiting early could fail compose with SIGPIPE (a false "off").
 bot_enabled() { grep -qx bot <<<"$(compose config --services 2>/dev/null)"; }
 bot_profile_in_env() { grep -Eq '^COMPOSE_PROFILES=.*\bbot\b' "$VERIFACT_HOME/.env" 2>/dev/null; }
+db_enabled() { grep -qx postgres <<<"$(compose config --services 2>/dev/null)"; }
 
 container_of() { compose ps -q "$1" 2>/dev/null || true; }
 
@@ -154,6 +174,150 @@ warn_old_secrets() {
 	done
 }
 
+# ---- the database (M4) ---------------------------------------------------------------------------
+
+# Prints what is wrong with the database's secret files, or nothing. Metadata only (stat), like the bot's:
+#   secrets/postgres_password          uid 70, mode 400           Postgres only (the owner, at first start)
+#   secrets/api/                       mode 711                   the API opens files by name, can't list
+#   secrets/api/db_password            uid 70, gid 10001, 440     Postgres (to set it) and the API's group
+#   secrets/api/checklog_hmac_key      uid 10001, mode 400        the API only
+# secret_file_problem <path under secrets/> <uid> <gid, or - for any> <mode>: what is wrong, or nothing.
+secret_file_problem() {
+	local file="$SECRETS/$1" uid gid mode
+	[[ -e "$file" ]] || { echo "$file is missing"; return; }
+	[[ -s "$file" ]] || { echo "$file is empty"; return; }
+	read -r uid gid mode < <(stat -c '%u %g %a' "$file")
+	if [[ "$uid" != "$2" || "$mode" != "$4" ]] || [[ "$3" != - && "$gid" != "$3" ]]; then
+		echo "$file must be uid $2, gid $3, mode $4 (it is: uid $uid, gid $gid, mode $mode)"
+	fi
+}
+
+db_secrets_problem() {
+	local spec problem mode
+	[[ -d "$SECRETS/api" ]] || { echo "$SECRETS/api is missing"; return; }
+	mode="$(stat -c '%a' "$SECRETS/api")"
+	[[ "$mode" == 711 ]] || { echo "$SECRETS/api must have mode 711 (it is: $mode)"; return; }
+	for spec in "postgres_password $PG_UID - 400" "api/db_password $PG_UID $API_GID 440" 		"api/checklog_hmac_key $API_UID - 400"; do
+		# shellcheck disable=SC2086 # four words
+		problem="$(secret_file_problem $spec)"
+		[[ -z "$problem" ]] || { echo "$problem"; return; }
+	done
+}
+
+psql_owner() {
+	compose exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U verifact -d verifact "$@"
+}
+
+# Apply the checked-out commit's migrations that the database doesn't have yet, each in one transaction
+# together with its row in schema_migrations. A migration that was changed after it was applied (another
+# checksum) stops the runner: migrations are append-only (tests/test_migrations.py, CI).
+migrate() {
+	local dir="$REPO/deploy/migrations" applied file name version sum known
+	[[ -d "$dir" ]] || return 0             # a commit from before M4
+	psql_owner -c "CREATE TABLE IF NOT EXISTS schema_migrations (version integer PRIMARY KEY,
+		name text NOT NULL, sha256 text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())" || return 1
+	applied="$(psql_owner -At -c "SELECT version || ' ' || sha256 FROM schema_migrations")" || return 1
+	for file in "$dir"/[0-9][0-9][0-9][0-9]_*.sql; do
+		[[ -e "$file" ]] || continue
+		name="${file##*/}"
+		[[ "$name" =~ ^([0-9]{4})_[a-z0-9_]+\.sql$ ]] || { log "migration $name: not a valid file name"; return 1; }
+		version=$(( 10#${BASH_REMATCH[1]} ))
+		sum="$(sha256sum "$file" | cut -d' ' -f1)"
+		known="$(awk -v v="$version" '$1 == v { print $2 }' <<<"$applied")"
+		if [[ -n "$known" ]]; then
+			[[ "$known" == "$sum" ]] && continue
+			log "migration $name was changed after it was applied (another checksum): refusing to go on"
+			return 1
+		fi
+		log "applying migration $name"
+		{ cat "$file"; printf "\nINSERT INTO schema_migrations (version, name, sha256) VALUES (%d, '%s', '%s');\n" \
+			"$version" "$name" "$sum"; } | psql_owner -1 -f - >/dev/null ||
+			{ log "migration $name failed; none of it was applied"; return 1; }
+	done
+}
+
+# verifact_app's password from the secret file, read INSIDE the container by psql (\set with a backtick
+# command): the password is never in an argument list, an environment variable or a log. Also gives the
+# role LOGIN (it is created NOLOGIN). Rotation: replace the file, then `deploy.sh reload`.
+sync_app_password() {
+	psql_owner -f - >/dev/null <<-'SQL'
+		\set pw `cat /run/secrets/db_password`
+		ALTER ROLE verifact_app WITH LOGIN PASSWORD :'pw';
+	SQL
+}
+
+db_warn() {
+	DB_RESULT="$1"
+	log "warning: database: $1. The API runs without the check log (docs/operations.md, \"Database\")"
+}
+
+# Never fails: the outcome goes to $STATE/db (shown by `status`) and to the log.
+start_db() {
+	local problem
+	DB_RESULT=ok
+	if ! db_enabled; then
+		DB_RESULT="not enabled"
+		remove_service postgres "the database is not enabled (its data volume is kept)"
+	elif problem="$(db_secrets_problem)" && [[ -n "$problem" ]]; then
+		db_warn "$problem"
+	elif ! compose up -d postgres; then
+		db_warn "postgres could not be started"
+	elif ! wait_healthy "$DB_HEALTH_TIMEOUT" postgres; then
+		db_warn "postgres is not healthy"
+	elif ! migrate; then
+		db_warn "migrations failed"
+	elif ! sync_app_password; then
+		db_warn "could not set verifact_app's password"
+	fi
+	echo "$DB_RESULT" >"$STATE/db"
+}
+
+db_status() {
+	db_enabled || { echo "not enabled"; return; }
+	local result
+	result="$(cat "$STATE/db" 2>/dev/null || echo unknown)"
+	case "$(health postgres)" in
+		healthy) [[ "$result" == ok ]] && echo healthy || echo "running, but the last deploy said: $result" ;;
+		absent) echo "down (no container; last deploy: $result)" ;;
+		*) echo "down ($(health postgres); last deploy: $result)" ;;
+	esac
+}
+
+# Rows older than CHECKS_KEEP go, claims first (they reference the checks). As the owner, on the socket.
+retention() {
+	psql_owner -1 -f - <<-SQL
+		DELETE FROM check_claims WHERE request_id IN
+			(SELECT request_id FROM checks WHERE created_at < now() - interval '$CHECKS_KEEP');
+		DELETE FROM checks WHERE created_at < now() - interval '$CHECKS_KEEP';
+	SQL
+}
+
+# pg_dump -Fc into a hidden .partial file, check that pg_restore can read it back, then rename it into
+# place, so a half-written dump never looks like a backup. Then prune.
+backup() {
+	local name partial
+	install -d -m 700 "$BACKUPS"
+	name="verifact-$(date -u +%Y%m%dT%H%M%SZ).dump" partial="$BACKUPS/.$name.partial"
+	( umask 077; compose exec -T postgres pg_dump -U verifact -d verifact -Fc >"$partial" ) ||
+		{ rm -f "$partial"; die "pg_dump failed: no new backup"; }
+	compose exec -T postgres pg_restore --list <"$partial" >/dev/null ||
+		{ rm -f "$partial"; die "the new dump can't be read back: deleted, no new backup"; }
+	mv "$partial" "$BACKUPS/$name"
+	log "backup written: $BACKUPS/$name ($(stat -c %s "$BACKUPS/$name") bytes)"
+	prune_backups
+}
+
+# Delete dumps older than BACKUP_KEEP_DAYS, but never the newest BACKUP_KEEP_MIN.
+prune_backups() {
+	local files file
+	mapfile -t files < <(find "$BACKUPS" -maxdepth 1 -name 'verifact-*.dump' -printf '%T@ %p\n' | sort -rn | cut -d' ' -f2-)
+	for file in "${files[@]:$BACKUP_KEEP_MIN}"; do
+		if [[ -n "$(find "$file" -mmin +$(( BACKUP_KEEP_DAYS * 24 * 60 )))" ]]; then
+			rm -f "$file" && log "old backup deleted: ${file##*/}"
+		fi
+	done
+}
+
 # ---- starting things -----------------------------------------------------------------------------
 
 # Pull an image only if the host doesn't have it: sha-<commit> tags never change, and a rollback then
@@ -166,15 +330,17 @@ pull_if_missing() {
 }
 
 # Compose leaves a service's container running when its profile is turned off: remove it explicitly.
-# Works whatever the checked-out compose file says (by label), so also for commits without the bot.
-remove_bot() {
-	local ids
-	ids="$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.service=bot)"
+# Works whatever the checked-out compose file says (by label), so also for commits without the service.
+# Named volumes (the database's data) are not touched.
+remove_service() {
+	local service="$1" reason="$2" ids
+	ids="$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$service")"
 	[[ -n "$ids" ]] || return 0
-	log "removing the bot's container ($1)"
+	log "removing the $service container ($reason)"
 	# shellcheck disable=SC2086 # one id per word
 	docker rm -f $ids >/dev/null
 }
+remove_bot() { remove_service bot "$1"; }
 
 # redis, api and caddy, by name: compose never creates the bot's container here, so nothing the bot
 # needs (its image, its secret files, its config) can stop or interrupt the API.
@@ -218,6 +384,7 @@ start() {
 	# Both images before anything restarts: a missing image must not leave the site half-updated.
 	pull_if_missing api "$IMAGE" || return 1
 	if bot_enabled; then pull_if_missing bot "$BOT_IMAGE" || return 1; fi
+	start_db                                # never fails: a database problem only means "no check log"
 	start_core "$before" "$commit" || return 1
 	start_bot || return 2
 }
@@ -252,6 +419,7 @@ deploy() {
 		echo "$target" >"$STATE/current"
 		prune
 		log "deployed $target"
+		[[ "${DB_RESULT:-ok}" =~ ^(ok|not\ enabled)$ ]] || log "warning: deployed, but the database: $DB_RESULT"
 		return 0
 	fi
 	# A release whose bot fails is rolled back like one whose API fails: the release is the likely cause.
@@ -273,7 +441,11 @@ deploy() {
 
 mkdir -p "$STATE"
 exec 9>"$STATE/deploy.lock"
-flock -n 9 || die "another deploy is running"
+if [[ "$ACTION" =~ ^(backup|nightly)$ ]]; then
+	flock -w 900 9 || die "a deploy has held the lock for 15 minutes: no backup this time"   # wait for it
+else
+	flock -n 9 || die "another deploy is running"
+fi
 
 case "$ACTION" in
 	deploy)
@@ -293,6 +465,7 @@ case "$ACTION" in
 		echo "previous: $(cat "$STATE/previous" 2>/dev/null || echo none)"
 		echo "api:      $(health api)"
 		if bot_enabled; then echo "bot:      $(health bot)"; else echo "bot:      not enabled"; fi
+		echo "db:       $(db_status)"
 		;;
 	flush-cache)
 		compose exec -T redis redis-cli FLUSHALL >/dev/null
@@ -304,6 +477,7 @@ case "$ACTION" in
 		# The core first; a bot problem here is a setup mistake: keep the API up, stop the bot, exit 1.
 		warn_old_secrets
 		commit="$(cat "$STATE/current" 2>/dev/null || echo none)"
+		start_db
 		start_core "$commit" "$commit" || die "the API did not get healthy after the reload (see: docker compose -p verifact ps)"
 		if ! start_bot; then
 			remove_bot "it failed; the API keeps running"
@@ -319,7 +493,16 @@ case "$ACTION" in
 		compose start api
 		wait_healthy "$HEALTH_TIMEOUT" api || die "not healthy after start-api"
 		;;
+	backup | nightly)
+		db_enabled || die "the database is not enabled: nothing to back up"
+		[[ "$(health postgres)" == healthy ]] || die "postgres is not healthy ($(health postgres)): no backup"
+		if [[ "$ACTION" == nightly ]]; then
+			retention >/dev/null || die "retention failed (the backup was not made either)"
+			log "retention: check log rows older than $CHECKS_KEEP deleted"
+		fi
+		backup
+		;;
 	*)
-		die "unknown command '$ACTION' (deploy <commit> | rollback | status | flush-cache | reload | stop-api | start-api)"
+		die "unknown command '$ACTION' (deploy <commit> | rollback | status | flush-cache | reload | stop-api | start-api | backup | nightly)"
 		;;
 esac

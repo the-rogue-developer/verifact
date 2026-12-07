@@ -1,6 +1,6 @@
 # Local stack (Phase 3, M2):
 #   docker compose up --build -d             api + redis
-#   docker compose --profile m4 up -d        + postgres (used from M4, the feedback store)
+#   docker compose --profile db up -d        + postgres: the check log (M4; docs/serving.md, "Database")
 #
 # Settings come from .env (copy .env.example). HF_TOKEN is passed as a secret FILE
 # (/run/secrets/hf_token), not as an environment variable, so `docker inspect` never shows it.
@@ -27,6 +27,9 @@ services:
       - hf_token
     volumes:
       - hf-cache:/data/hf              # bundle + public models: downloaded once, kept across restarts
+      # The check log's secret files (M4), as on the server: no files, no check log (the API still runs).
+      - ./secrets/api:/run/verifact-secrets:ro
+    networks: [default, data]
     depends_on:
       redis:
         condition: service_healthy
@@ -45,29 +48,87 @@ services:
       retries: 10
     restart: unless-stopped
 
+  # The same image, user, settings and pg_hba.conf as production (deploy/docker-compose.yml; a test keeps
+  # them equal), so the laptop runs what the server runs. Secret files in ./secrets (gitignored).
   postgres:
-    profiles: ["m4"]                   # not started by default: nothing uses it before M4
-    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    profiles: [db]                     # not started by default
+    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+    user: "70:70"
+    command:
+      - postgres
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      - shared_buffers=16MB
+      - -c
+      - max_connections=10
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=16MB
+      - -c
+      - jit=off
+      - -c
+      - io_method=sync
+      - -c
+      - max_worker_processes=2
+      - -c
+      - max_parallel_workers=0
+      - -c
+      - max_parallel_workers_per_gather=0
+      - -c
+      - autovacuum_max_workers=1
+      - -c
+      - max_wal_size=256MB
+      - -c
+      - min_wal_size=32MB
+      - -c
+      - log_min_error_statement=panic
+      - -c
+      - idle_in_transaction_session_timeout=60s
     environment:
       POSTGRES_DB: verifact
       POSTGRES_USER: verifact
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     secrets:
       - postgres_password
+      - db_password
     volumes:
-      - pg-data:/var/lib/postgresql/data
+      - pg-data:/var/lib/postgresql    # not .../data: Postgres 18+ keeps its data in .../<major>/docker
+      - ./deploy/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    networks:
+      data:
+        ipv4_address: 172.31.0.30
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U verifact -d verifact"]
-      interval: 5s
+      test: ["CMD", "pg_isready", "-q", "-U", "verifact", "-d", "verifact"]
+      interval: 10s
       timeout: 3s
-      retries: 10
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+    read_only: true
+    tmpfs:
+      - /var/run/postgresql:size=1m
+      - /tmp:size=8m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
     restart: unless-stopped
+
+networks:
+  data:                                # the API and Postgres only, as on the server (pg_hba.conf names it)
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.0.0/24
 
 secrets:
   hf_token:
     environment: HF_TOKEN              # from .env or the shell; read-only token
   postgres_password:
-    environment: POSTGRES_PASSWORD
+    file: ./secrets/postgres_password
+  db_password:
+    file: ./secrets/api/db_password
 
 volumes:
   hf-cache:

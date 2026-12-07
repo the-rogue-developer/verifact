@@ -7,6 +7,8 @@ Identity:
     VERIFACT_API_KEY_HASHES, comma-separated), so neither git nor the server's
     environment holds a usable key. A wrong key is rejected (401), not silently
     treated as anonymous, so a misconfigured bot fails loudly.
+    A hash may carry a name, ``name=hash`` (M4): the key named ``bot`` is the Telegram bot,
+    which the check log records as its channel. Plain hashes still work (no name).
 
 Limits use the ``limits`` library (the engine behind slowapi) with fixed windows.
 Counters live in Redis when REDIS_URL is set, so they hold across workers and
@@ -18,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import re
 import time
 from dataclasses import dataclass
 
@@ -26,35 +29,60 @@ ANONYMOUS, API_KEY = "anonymous", "api_key"
 
 @dataclass
 class Client:
-    tier: str          # anonymous | api_key
-    identity: str      # ip:<address> or key:<first 12 hex of the key hash>
+    tier: str                  # anonymous | api_key
+    identity: str              # ip:<address> or key:<first 12 hex of the key hash>
+    name: str | None = None    # the key's name from VERIFACT_API_KEY_HASHES (name=hash), if it has one
 
 
 def hash_key(key: str) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
-def parse_key_hashes(value: str | None) -> list[str]:
-    hashes = [item.strip().lower() for item in (value or "").split(",") if item.strip()]
-    for item in hashes:
-        if len(item) != 64 or any(c not in "0123456789abcdef" for c in item):
-            raise ValueError("VERIFACT_API_KEY_HASHES must hold comma-separated SHA-256 hex digests, not raw keys")
-    return hashes
+_NAME = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+
+
+def parse_key_hashes(value: str | None) -> list[tuple[str | None, str]]:
+    """'hash,bot=hash' -> [(None, hash), ("bot", hash)]. Raises ValueError on anything but SHA-256 hex digests."""
+    keys = []
+    for item in (value or "").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        name, _, digest = item.rpartition("=")
+        name, digest = name.strip().lower() or None, digest.strip().lower()
+        if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+            raise ValueError("VERIFACT_API_KEY_HASHES must hold comma-separated SHA-256 hex digests (optionally "
+                             "name=digest), not raw keys")
+        if name is not None and not _NAME.fullmatch(name):
+            raise ValueError(f"API key names must be short lower-case words (a-z, 0-9, _ or -), not {name!r}")
+        keys.append((name, digest))
+    return keys
 
 
 class InvalidApiKey(Exception):
     pass
 
 
-def identify(api_key: str | None, client_ip: str | None, key_hashes: list[str]) -> Client:
+def identify(api_key: str | None, client_ip: str | None, key_hashes: list[tuple[str | None, str]]) -> Client:
     if api_key is None:
         return Client(ANONYMOUS, f"ip:{client_ip or 'unknown'}")
     digest = hash_key(api_key)
     # compare_digest on every stored hash: the time taken does not reveal how much of a hash matched.
-    matched = [h for h in key_hashes if hmac.compare_digest(digest, h)]
+    matched = [(name, h) for name, h in key_hashes if hmac.compare_digest(digest, h)]
     if not matched:
         raise InvalidApiKey()
-    return Client(API_KEY, f"key:{matched[0][:12]}")
+    name, h = matched[0]
+    return Client(API_KEY, f"key:{h[:12]}", name)
+
+
+def channel_of(client: Client, client_header: str | None) -> str:
+    """The check log's channel: bot (the key named bot), web (anonymous, sent by the web page), or api.
+
+    X-VeriFact-Client is a label the page sets, not a security boundary: anyone can send it, and it gives
+    nothing but a different label in the statistics."""
+    if client.tier == API_KEY:
+        return "bot" if client.name == "bot" else "api"
+    return "web" if (client_header or "").strip().lower() == "web" else "api"
 
 
 class RateLimiter:

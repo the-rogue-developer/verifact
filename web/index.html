@@ -68,11 +68,15 @@
           evidence", and recent news is not covered at all.</li>
         <li><strong>How it works.</strong> The message is split into claims. For each claim, matching passages
           are found, and a language model trained for this compares them with the claim.</li>
-        <li><strong>Your data.</strong> Your message is not written to any log. The claims found in it and
-          the result are kept in the server's memory for up to 24 hours, so the same message gets an instant
-          answer, and are not saved to disk. To limit how many checks a connection can make, the server
-          counts requests per IP address (for up to a day), and its access log records your IP address and
-          browser type, but not your message. Please don't paste personal information.</li>
+        <li><strong>Your data.</strong> Your message is not written to any log, and its text is never saved
+          to disk. The claims found in it and the result are kept in the server's memory for up to 24 hours,
+          so the same message gets an instant answer. For statistics, the server keeps a record of each check
+          for up to a year: the time, the result, each claim's label, the IDs of the evidence passages, and a
+          fingerprint of the message that can't be turned back into its text (it only shows that the same
+          message was checked again). That record holds no IP address. To limit how many checks a connection
+          can make, the server counts requests per IP address (for up to a day), and its access log records
+          your IP address and browser type, but not your message. Please don't paste personal
+          information.</li>
         <li><strong>Licences.</strong> Evidence passages are excerpts from Wikipedia articles, available under
           <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="noopener noreferrer">CC BY-SA 4.0</a>;
           each one links to its article.</li>

@@ -1,0 +1,13 @@
+# Runs verifact-nightly.service every night at 02:30 India time, up to 15 minutes later at random.
+# Persistent=true: if the VM was off (deallocated) at 02:30, the job runs at the next boot instead of being
+# skipped, which is why this is a systemd timer and not a cron line.
+[Unit]
+Description=VeriFact nightly database job (02:30 IST)
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 Asia/Kolkata
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

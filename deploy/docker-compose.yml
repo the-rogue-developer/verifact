@@ -6,7 +6,9 @@
 #
 #   internet ──443/80──> caddy (TLS, Let's Encrypt) ──> api:8000 ──> redis
 #   Telegram <──long polling── bot ──> api:8000         (only with COMPOSE_PROFILES=bot in .env)
-# Only caddy publishes ports. The API is reachable only on the private "edge" network.
+#                                      api ──> postgres  (only with COMPOSE_PROFILES=...,db in .env; M4)
+# Only caddy publishes ports. The API is reachable only on the private "edge" network; Postgres only on the
+# private, internal "data" network, which holds nothing but the API and Postgres.
 
 name: verifact
 
@@ -41,6 +43,7 @@ services:
     # so the per-IP rate limits see real clients and nobody else can fake an address.
     command: ["uvicorn", "verifact.api.app:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log",
               "--proxy-headers", "--forwarded-allow-ips", "172.30.0.10"]
+    user: "10001:10001"            # as in the Dockerfile; secrets/api/ files are owned by this uid or group
     environment:
       REDIS_URL: redis://redis:6379/0
       HF_TOKEN_PATH: /run/secrets/hf_token
@@ -57,9 +60,18 @@ services:
       - hf_token
     volumes:
       - hf-cache:/data/hf          # the model bundle and public models; on the OS disk, kept across restarts
+      # The check log's two secret files (M4): db_password and checklog_hmac_key. A DIRECTORY, not compose
+      # `secrets:`, on purpose: a missing `file:` secret stops compose from creating the container at all
+      # (the lesson of the 2026-12-07 incident), while a missing file here only turns the check log off.
+      # The folder is mode 711: the API can open the files by name but not list the folder.
+      - ${VERIFACT_SECRETS_DIR:-/opt/verifact/secrets}/api:/run/verifact-secrets:ro
     networks:
       edge:
         ipv4_address: 172.30.0.20
+      data:
+        ipv4_address: 172.31.0.20  # the only client pg_hba.conf lets in (as verifact_app)
+    # No depends_on postgres, on purpose: the database is optional, and a dependency would let a database
+    # problem stop the API from starting (the incident pattern). deploy.sh starts postgres first, alone.
     depends_on:
       redis:
         condition: service_healthy
@@ -101,6 +113,80 @@ services:
     stop_grace_period: 15s         # SIGTERM: stop polling, tell waiting users to send again, exit 0
     logging: *logging
 
+  # The check log's database (M4). Off until /opt/verifact/.env has `db` in COMPOSE_PROFILES and the three
+  # secret files exist (docs/deploy.md, step 12). deploy.sh starts it on its own, before the API, runs the
+  # migrations and syncs verifact_app's password; any problem is logged and the API starts without it.
+  postgres:
+    profiles: [db]
+    # Major versions are never bumped by Dependabot: they need a dump and restore (docs/operations.md).
+    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+    user: "70:70"                  # the image's postgres user: no root step, so every capability can go
+    # Sized for the 4 GB VM next to a ~3.3 GB API (measured: ~50 MB in use; see RESULTS.md, M4):
+    command:
+      - postgres
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf   # from the repo: owner on the local socket, the API from `data`
+      - -c
+      - shared_buffers=16MB
+      - -c
+      - max_connections=10                     # the API uses 1; deploy.sh and backups use the socket
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=16MB
+      - -c
+      - jit=off                                # LLVM would cost memory for no gain on tiny queries
+      - -c
+      - io_method=sync                         # no background I/O workers
+      - -c
+      - max_worker_processes=2
+      - -c
+      - max_parallel_workers=0
+      - -c
+      - max_parallel_workers_per_gather=0
+      - -c
+      - autovacuum_max_workers=1
+      - -c
+      - max_wal_size=256MB
+      - -c
+      - min_wal_size=32MB
+      - -c
+      - log_min_error_statement=panic          # a failing statement's text (later: a comment) is never logged
+      - -c
+      - idle_in_transaction_session_timeout=60s
+    environment:
+      POSTGRES_DB: verifact
+      POSTGRES_USER: verifact                  # the owner role: migrations, backups; local socket only
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password                      # read once, when the database is first created
+      - db_password                            # deploy.sh sets verifact_app's password from it
+    volumes:
+      # The volume at /var/lib/postgresql, not .../data: since Postgres 18 the image keeps its data in
+      # /var/lib/postgresql/<major>/docker, so a mount at .../data would leave the data outside the volume.
+      - pg-data:/var/lib/postgresql
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    networks:
+      data:
+        ipv4_address: 172.31.0.30
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-U", "verifact", "-d", "verifact"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+    read_only: true                            # writes go only to the volume and these two small tmpfs
+    tmpfs:
+      - /var/run/postgresql:size=1m            # the Unix socket
+      - /tmp:size=8m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    stop_grace_period: 30s                     # a clean shutdown, so the next start needs no recovery
+    restart: unless-stopped
+    logging: *logging
+
   redis:
     image: redis:8-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
     command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb",
@@ -121,6 +207,11 @@ networks:
     ipam:
       config:
         - subnet: 172.30.0.0/24
+  data:                            # M4: the API and Postgres only. internal: no route out of it.
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.0.0/24
 
 secrets:
   hf_token:
@@ -134,8 +225,15 @@ secrets:
     file: ${VERIFACT_SECRETS_DIR:-/opt/verifact/secrets}/telegram_bot_token     # from BotFather
   bot_api_key:
     file: ${VERIFACT_SECRETS_DIR:-/opt/verifact/secrets}/bot_api_key            # its hash is in VERIFACT_API_KEY_HASHES
+  # Postgres (M4): uid 70 (the image's postgres user). The owner's password, mode 400; the API role's
+  # password, uid 70 : gid 10001 mode 440, so Postgres and the API (group 10001) can both read it.
+  postgres_password:
+    file: ${VERIFACT_SECRETS_DIR:-/opt/verifact/secrets}/postgres_password
+  db_password:
+    file: ${VERIFACT_SECRETS_DIR:-/opt/verifact/secrets}/api/db_password
 
 volumes:
   hf-cache:
   caddy-data:
   caddy-config:
+  pg-data:                         # the database; `docker compose down` keeps it, `down -v` would delete it

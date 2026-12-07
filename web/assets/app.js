@@ -165,7 +165,8 @@ async function check(text) {
     try {
       response = await fetch("/verify", {
         method: "POST",
-        headers: {"Content-Type": "application/json"},
+        // X-VeriFact-Client: a statistics label for the check log (channel "web"), not a credential.
+        headers: {"Content-Type": "application/json", "X-VeriFact-Client": "web"},
         body: JSON.stringify({text}),
         signal: controller.signal,
         credentials: "omit",

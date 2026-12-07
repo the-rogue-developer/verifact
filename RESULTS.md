@@ -1022,7 +1022,7 @@ from the image run locally under the production restrictions, not from the live 
 | How it talks | Long polling (`getUpdates`, 50 s): outgoing only, no port or webhook. `POST /verify` to `api:8000` on the private network with its own API key (stored on the server as a hash) |
 | Libraries | httpx + PyYAML only (no torch, FastAPI, pydantic or numpy; a test checks the imports). A small client for the 6 Bot API calls it uses instead of a framework: fewer dependencies, easy to mock, every line explainable |
 | Image | 207 MB uncompressed (the API image: 2.15 GB in `results/serving/image_check_amd64.json`); same pinned `python:3.12-slim` base; uid 10001; `check_image.py`: 0 findings |
-| Container | `read_only`, heartbeat on a 1 MB tmpfs, all capabilities dropped, `no-new-privileges`, `mem_limit: 128m`, secrets as files under `/run/secrets` |
+| Container | `read_only`, heartbeat on a 1 MB tmpfs, all capabilities dropped, `no-new-privileges`, `mem_limit: 128m`, user 10001; token and API key as compose `file:` secrets from `/opt/verifact/secrets` (uid 10001, mode 400), since compose can't put `environment:` secrets into a read-only container (incident 2026-12-07, below) |
 | Memory | **25.6 MiB** after `/start`, one check and a refused photo (`docker stats`, `tests/test_bot_container.py`) |
 | Fairness | One API call at a time, up to 5 waiting in the bot, then "busy". The API's own queue (1 running + 2) can't be filled by the bot alone |
 | Per-user limit | 5/minute, 200/day per Telegram user, in the bot's memory (all bot users share one API key, so the API can't tell them apart) |
@@ -1049,9 +1049,18 @@ with waiting users, and the logs (no text, ID, token or key, even in an httpx er
 URL). `tests/test_bot_container.py` (CI image job): the built image, read-only with no capabilities and
 128 MB, against a stub Telegram and API: the whole path, clean SIGTERM (exit 0 in under 10 s), healthy
 while Telegram is unreachable, exit 2 on a rejected token, nothing secret in the logs.
-`tests/test_deploy.py`: `deploy.sh` pulls and health-gates the bot only when it's on, rolls back a release
-whose bot crash-loops or stays unhealthy, and refuses to change anything when the bot is on but a secret
-is missing.
+`tests/test_deploy.py`: `deploy.sh` pulls and health-gates the bot only when it's on, starts it only after
+the API is healthy, rolls back a release whose bot fails, keeps the API up when a bot fails on `reload`,
+and refuses to change anything when the bot is on but a secret file is missing, empty or has the wrong
+owner/mode. `tests/test_deploy_compose.py` (CI image job, added after the incident): `deploy.sh` with the
+**real** compose file, Caddy, Redis and bot image; 4 scenarios in ~100 s locally.
+
+**Incident 2026-12-07** (`docs/operations.md`): the first real enable failed inside `docker compose`
+(`environment:` secrets can't be written into a read-only container), and because the bot was in the same
+`up` as the API, the site went down until the bot was turned off. Fixed by file secrets, starting the bot
+only after the API is healthy, and the real-compose test above. On the old compose file that test fails
+with the incident's exact error; it also found a second bug (`docker image ls` with two repositories in
+`prune`) that would have failed every deploy once the new `deploy.sh` was installed.
 
 ## Analysis
 

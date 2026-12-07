@@ -22,7 +22,8 @@ cd /                     # see below
 | Where | What |
 |---|---|
 | `/opt/verifact/deploy.sh` | the installed deploy script (a copy; see *Updating deploy.sh*) |
-| `/opt/verifact/.env` | the server's only secrets file (mode 600, owner `deploy`); never print or copy it |
+| `/opt/verifact/.env` | settings and secrets (mode 600, owner `deploy`); never print or copy it |
+| `/opt/verifact/secrets/` | the bot's token and API key as files (dir `deploy` 700; files uid 10001, mode 400: only the bot reads them) |
 | `/opt/verifact/repo` | git checkout at the **deployed** commit (detached); `deploy/` holds compose + Caddyfile |
 | `/opt/verifact/repo/web` | the web page at `/`, served by Caddy (read-only mount); changes only through a commit |
 | `/opt/verifact/state/current`, `previous` | the running commit and the one `rollback` returns to |
@@ -121,12 +122,17 @@ bot's memory: a restart resets them.
 
 **The bot and deploys: what fails a release and what doesn't.**
 
-| Problem | Whose fault | What happens |
-|---|---|---|
-| Crash at start, bad `configs/bot.yaml`, a secret file missing/unreadable/malformed, token rejected (401) | ours: the release or its setup | the bot exits (code 2, or 1 for a bug); Docker restarts it; `deploy.sh` sees it crash-loop or stay unhealthy and **rolls the release back** |
-| Bot enabled in `.env` but a secret is empty there | setup | `deploy.sh` refuses **before changing anything** ("… is empty in .env: nothing was changed") |
-| Telegram unreachable, slow or answering errors (5xx, 409, 429) | not ours | logged as `telegram_unreachable` / `telegram_conflict`, retried with backoff (2, 4 … 60 s); **the bot stays healthy and no deploy fails** |
-| The API down, busy or slow | the API's own gate | the user gets "server busy / can't be reached, try again"; the API's health check already gates the deploy |
+**Order, always:** `deploy.sh` starts redis, the API and Caddy by name, waits until the API is healthy,
+and only then starts the bot on its own (`up -d bot`). Compose never creates the bot's container in the
+same `up` as the API, so nothing about the bot (its image, secret files or settings) can stop or interrupt
+the API. That's the lesson of the incident below.
+
+| Problem | Whose fault | On `deploy` / `rollback` | On `reload` |
+|---|---|---|---|
+| The bot crashes at start, crash-loops or never gets healthy (a bug, a bad setting, a rejected token), or compose can't create its container | on deploy: the release (it's what changed) | the API of the new release is already healthy; the whole release is **rolled back** (API and bot). If the previous release's bot fails too, the cause is the setup: its API stays up, the bot is stopped, exit 1 | a setup mistake (`.env` is what changed): **the API keeps running**, the bot is stopped (container removed), exit 1 naming the problem |
+| The bot is enabled but a secret file is missing, empty, or has the wrong owner/mode | setup | refused **before changing anything** ("… : nothing was changed") | the API part is applied; the bot isn't started; exit 1 |
+| Telegram unreachable, slow or answering errors (5xx, 409, 429) | not ours | logged as `telegram_unreachable` / `telegram_conflict`, retried with backoff (2, 4 … 60 s); **the bot stays healthy and no deploy fails** | the same |
+| The API down, busy or slow | the API's own gate | the bot replies "server busy / can't be reached, try again"; the API's own health check gates the deploy | the same |
 
 The rule behind it: rolling back is only useful when the new release caused the failure. A Telegram
 outage would fail every release equally, and rolling back can't fix it, so it must never fail a deploy.
@@ -148,6 +154,66 @@ sudo docker inspect --format '{{.State.Health.Status}} restarts={{.RestartCount}
 - What a bot user's data looks like on the server is the same as for the web page: the result is in the
   API's Redis cache for up to 24 h. The bot's `/start` message says so, and that messages pass through
   Telegram's servers.
+
+### Incident 2026-12-07: the bot took the API down
+
+**What happened.** The first real `deploy.sh reload` with `COMPOSE_PROFILES=bot` (after PR #14) failed:
+```
+✘ Container verifact-bot-1  cannot create secret "verifact_telegram_bot_token" in read-only
+  service bot: `file` is the sole supported option
+✘ Container verifact-api-1  not started: condition "service_healthy" of service "redis" not
+  reached: interrupted by the failure
+! Container verifact-redis-1 Skipped
+```
+The site was down until the bot was turned off again (below).
+
+**Causes.**
+1. **The secrets.** The bot's token and key were compose secrets with `environment:` as their source
+   (values in `.env`). Compose delivers such a secret by writing a file into the container, and the
+   bot's container is `read_only: true`, so compose refused to create it. Only `file:` secrets, which
+   are read-only bind mounts, work in a read-only container.
+2. **The blast radius.** `reload` ran one `docker compose up -d` for every service. The bot's failure
+   aborted that whole `up`, including the API and Redis, which were being recreated because `.env` had
+   changed (the API key's new hash).
+3. **Why no test caught it.** No test ran `docker compose` on the real compose file:
+   - `test_deploy.py` runs `deploy.sh` against a fake `docker`;
+   - `test_bot_container.py` starts the bot image with `docker run`, mounting the secrets the way
+     compose was *assumed* to;
+   - `docker compose config`, used to check the file, doesn't create containers.
+
+**Fixes** (the PR after #14):
+- **Secrets are files** in `/opt/verifact/secrets`, owned by the bot's uid 10001 with mode 400. Why
+  files rather than dropping `read_only`:
+  - the bot keeps a read-only filesystem, so even a compromised bot can't change its own code;
+  - the owner and mode protect each file by itself, so the bot can read it and no other host user can
+    (the folder is also `deploy`-only, 700);
+  - the secrets are no longer in `.env`, the file the deploy user and every compose command read.
+- **Core first, bot second**, as in the table above.
+- **`tests/test_deploy_compose.py`** (CI image job) runs `deploy.sh` with the real compose file, real
+  Caddy and Redis, and the real bot image:
+  - a first deploy;
+  - a `reload` with a broken bot setting (the API container must be untouched);
+  - a release whose bot crashes (rolled back);
+  - a missing secret file.
+
+  Run against the old compose file, it fails with this incident's exact error.
+- **A second bug the new test found:** PR #14's `prune` passed two repositories to `docker image ls`,
+  which accepts one. With `pipefail`, every deploy fails right after recording the new commit (the site
+  is deployed, the workflow is red). No deploy has run it yet: the last one (PR #14's merge) used the
+  older installed copy. But the copy installed for step 11 has it, so the Deploy run for this fix's merge
+  will end red once; `deploy.md` step 11 (*Moving from the first setup*) says what to do.
+
+**Recovery, if a bot problem ever takes the site down again:**
+```bash
+cd /
+sudo -u deploy nano /opt/verifact/.env              # remove "bot" from COMPOSE_PROFILES (or the whole line)
+sudo -u deploy /opt/verifact/deploy.sh reload       # brings redis, api and caddy back without the bot
+sudo -u deploy /opt/verifact/deploy.sh status       # api: healthy, bot: not enabled
+curl -s https://verifact-ritikesh.duckdns.org/health; echo
+```
+Then read the bot's problem in the `reload` output or `sudo docker logs verifact-bot-1`, fix it (for
+secrets: `deploy.md` step 11), and turn the bot on again. With the fixed `deploy.sh`, a bot problem no
+longer stops the API, so this should only be needed with an old installed copy of `deploy.sh`.
 
 ## Firewall and Tailscale checks
 
@@ -188,6 +254,8 @@ tailscale ip -4             # the 100.x address that DEPLOY_HOST holds
 - **Don't open port 22** in the NSG or ufw, and don't disable ufw. SSH goes through Tailscale only.
 - **Don't print, paste or copy secrets:** `.env` (HF token, bot token, key hashes), the deploy key, API keys. Don't
   put a token in the repo, the compose file, a workflow or a shell command line.
+- **Don't put the bot's token or key in `.env`**: they're files in `/opt/verifact/secrets` (uid 10001,
+  mode 400). `deploy.sh` warns if they're still in `.env`.
 - **Don't run the bot anywhere else with the production token** (e.g. on the laptop): two copies polling
   one token make Telegram answer 409 to both. Make a second bot in BotFather for experiments.
 - **Don't loosen the CI key's `authorized_keys` line** (`command="/opt/verifact/deploy.sh --ci",restrict`).

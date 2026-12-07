@@ -292,7 +292,7 @@ private network with its own API key, one check at a time. Design and the reason
    `verifact-bot:sha-<12>` exists. Its first publish creates the package `verifact-bot`, which is
    **private**: github.com → your profile → **Packages** → `verifact-bot` → **Package settings** →
    *Change visibility* → **Public** (the server pulls without credentials, like `verifact-api`).
-2. **Install the new `deploy.sh`** (it health-gates the bot; the old one doesn't know it exists):
+2. **Install the new `deploy.sh`** (it starts the bot after the API and health-gates it; older copies don't):
    ```bash
    sudo install -o deploy -g deploy -m 750 /opt/verifact/repo/deploy/deploy.sh /opt/verifact/deploy.sh
    ```
@@ -308,26 +308,32 @@ private network with its own API key, one check at a time. Design and the reason
    - `/setdescription` (shown before the first message), e.g.: *Send a claim in English, Hindi or
      Hinglish; I check it against Wikipedia passages and show the evidence. A student project: it can be
      wrong. Messages pass through Telegram's servers. Send /start for details.*
-4. **The token goes into `.env` without being shown or saved in your shell history** (on the server;
-   paste the token at the prompt, nothing is echoed):
+4. **A folder for the bot's two secret files.** Compose bind-mounts them read-only into the bot, keeping
+   their owner and mode, so each file belongs to the bot's user (uid **10001**, as in `Dockerfile.bot`)
+   with mode **400**: the bot can read it, and no other user on the host can, not even `deploy`.
    ```bash
    cd /
-   sudo -u deploy grep -c '^TELEGRAM_BOT_TOKEN=' /opt/verifact/.env   # 0 expected; if 1, edit that line with nano instead
-   read -rsp 'Bot token: ' T && printf 'TELEGRAM_BOT_TOKEN=%s\n' "$T" | sudo -u deploy tee -a /opt/verifact/.env >/dev/null; unset T; echo
+   getent passwd 10001 || echo "ok: no host user has uid 10001"     # must print the ok line
+   sudo install -d -o deploy -g deploy -m 700 /opt/verifact/secrets
    ```
-5. **The bot's API key is made on the server and written straight into `.env`.** It is never shown, and
-   its SHA-256 hash is added to `VERIFACT_API_KEY_HASHES` (the API stores only hashes). Only the first 12
-   characters of the hash are printed, to recognise it later:
+5. **The token goes straight into its file, without being shown or saved in your shell history.** Paste
+   the token at the prompt; nothing is echoed:
    ```bash
-   sudo -u deploy python3 - <<'PY'
+   read -rsp 'Bot token: ' T && printf '%s' "$T" | sudo sh -c 'umask 077; f=/opt/verifact/secrets/telegram_bot_token; cat >"$f.new" && chown 10001:10001 "$f.new" && chmod 400 "$f.new" && mv "$f.new" "$f"'; unset T; echo
+   ```
+6. **The bot's API key is made on the server and written straight into its file.** It is never shown;
+   its SHA-256 hash is added to `VERIFACT_API_KEY_HASHES` in `.env` (the API stores only hashes), and
+   only the first 12 characters of the hash are printed, to recognise it later:
+   ```bash
+   sudo python3 - <<'PY'
    import hashlib, os, secrets
-   path = "/opt/verifact/.env"
-   lines = open(path).read().splitlines()
-   if any(l.startswith("VERIFACT_BOT_API_KEY=") and l != "VERIFACT_BOT_API_KEY=" for l in lines):
-       raise SystemExit("VERIFACT_BOT_API_KEY is already set: nothing changed")
+   env_path, key_path = "/opt/verifact/.env", "/opt/verifact/secrets/bot_api_key"
+   if os.path.exists(key_path):
+       raise SystemExit(key_path + " already exists: nothing changed")
    key = secrets.token_urlsafe(32)                      # 256 random bits
    digest = hashlib.sha256(key.encode()).hexdigest()
-   lines = [l for l in lines if l != "VERIFACT_BOT_API_KEY="]
+   owner = os.stat(env_path)                            # .env keeps its owner (deploy) and mode 600
+   lines = open(env_path).read().splitlines()
    for i, line in enumerate(lines):
        if line.startswith("VERIFACT_API_KEY_HASHES="):  # keep the hashes already there (your load-test key)
            old = line.split("=", 1)[1].strip()
@@ -335,21 +341,29 @@ private network with its own API key, one check at a time. Design and the reason
            break
    else:
        lines.append("VERIFACT_API_KEY_HASHES=" + digest)
-   lines.append("VERIFACT_BOT_API_KEY=" + key)
-   with open(path + ".new", "w") as f:                 # write a copy, then swap: never a half-written .env
+   fd = os.open(key_path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o400)
+   with os.fdopen(fd, "w") as f:
+       f.write(key)
+   os.chown(key_path + ".new", 10001, 10001)            # the bot's user; mode 400
+   os.replace(key_path + ".new", key_path)
+   with open(env_path + ".new", "w") as f:              # write a copy, then swap: never a half-written .env
        f.write("\n".join(lines) + "\n")
-   os.chmod(path + ".new", 0o600)
-   os.replace(path + ".new", path)
-   print("bot API key added; hash", digest[:12])
+   os.chown(env_path + ".new", owner.st_uid, owner.st_gid)
+   os.chmod(env_path + ".new", 0o600)
+   os.replace(env_path + ".new", env_path)
+   print("bot API key written to", key_path, "- hash", digest[:12], "added to VERIFACT_API_KEY_HASHES")
    PY
+   sudo ls -ln /opt/verifact/secrets      # both files: owner 10001 10001, -r--------, size > 0
    ```
-6. **Turn the bot on and apply** (also restarts the API, which reads the new hash: ~35 s of downtime):
+7. **Turn the bot on and apply** (the API restarts once to read the new hash: ~35 s of downtime):
    ```bash
    printf 'COMPOSE_PROFILES=bot\n' | sudo -u deploy tee -a /opt/verifact/.env >/dev/null
    sudo -u deploy /opt/verifact/deploy.sh reload
    ```
-   `reload` refuses with *"… is empty in .env: nothing was changed"* if a step above was missed.
-7. **Check it:**
+   `reload` starts redis, the API and Caddy first and waits for the API; only then the bot. If the bot
+   can't start (a missing file, wrong owner or mode, a bad setting), the API stays up, the bot is stopped,
+   and `reload` exits 1 naming the problem.
+8. **Check it:**
    ```bash
    sudo -u deploy /opt/verifact/deploy.sh status     # api: healthy, bot: healthy
    sudo docker logs --tail 20 verifact-bot-1         # "bot_started" with your bot's username
@@ -358,9 +372,64 @@ private network with its own API key, one check at a time. Design and the reason
    *Ranchi is the capital of Jharkhand.* Expect "Checking…" and, ~10 s later, the result in its place.
 
 **Turn it off:** remove `bot` from `COMPOSE_PROFILES` in `.env` (`sudo -u deploy nano /opt/verifact/.env`),
-then `reload`: the bot's container is removed. The secrets can stay in `.env`.
-**Rotate the token:** BotFather → `/revoke` → your bot → put the new token in `.env` (nano) → `reload`.
+then `reload`: the bot's container is removed. The secret files can stay.
+**Rotate the token:** BotFather → `/revoke` → your bot → run step 5 again with the new token → `reload`.
 Until then the bot exits on the old token and Docker keeps restarting it; the API is not affected.
+**Rotate the bot's API key:** `sudo rm /opt/verifact/secrets/bot_api_key`, remove its hash from
+`VERIFACT_API_KEY_HASHES` (the one whose first 12 characters step 6 printed), run step 6 again, `reload`.
+
+**Moving from the first setup (secrets in `.env`) to secret files.** The first version of this step put
+`TELEGRAM_BOT_TOKEN` and `VERIFACT_BOT_API_KEY` in `.env`, which can't work with the bot's read-only
+container (the incident in [`operations.md`](operations.md#incident-2026-12-07-the-bot-took-the-api-down)).
+After the fix is merged and deployed, with `COMPOSE_PROFILES=bot` still removed from `.env`.
+The Deploy run for that merge still uses the `deploy.sh` installed from PR #14, whose image clean-up
+(`prune`) fails after the new commit is recorded: expect that run to end **red** although the site is
+deployed (`status` shows the new commit, healthy). After the first command below, re-run *Actions →
+Deploy* with the same commit: it reports "already running and healthy" and turns green.
+```bash
+cd /
+sudo install -o deploy -g deploy -m 750 /opt/verifact/repo/deploy/deploy.sh /opt/verifact/deploy.sh
+getent passwd 10001 || echo "ok: no host user has uid 10001"       # must print the ok line
+sudo python3 - <<'PY'
+import os
+env_path, folder = "/opt/verifact/.env", "/opt/verifact/secrets"
+names = {"TELEGRAM_BOT_TOKEN": "telegram_bot_token", "VERIFACT_BOT_API_KEY": "bot_api_key"}
+owner = os.stat(env_path)
+lines = open(env_path).read().splitlines()
+values = {}
+for line in lines:
+    var, _, value = line.partition("=")
+    if var in names and value.strip():
+        values[var] = value.strip()
+missing = sorted(set(names) - set(values))
+if missing:
+    raise SystemExit("not set in .env: " + ", ".join(missing) + " - nothing changed")
+os.makedirs(folder, exist_ok=True)
+os.chown(folder, owner.st_uid, owner.st_gid)            # deploy, mode 700: deploy.sh can check the files
+os.chmod(folder, 0o700)
+for var, name in names.items():                         # each value into its own file: uid 10001, mode 400
+    path = os.path.join(folder, name)
+    fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o400)
+    with os.fdopen(fd, "w") as f:
+        f.write(values[var])
+    os.chown(path + ".new", 10001, 10001)
+    os.replace(path + ".new", path)
+kept = [line for line in lines if line.partition("=")[0] not in names]
+with open(env_path + ".new", "w") as f:                 # then remove both lines from .env
+    f.write("\n".join(kept) + "\n")
+os.chown(env_path + ".new", owner.st_uid, owner.st_gid)
+os.chmod(env_path + ".new", 0o600)
+os.replace(env_path + ".new", env_path)
+print("moved", " and ".join(names), "to", folder, "and removed them from .env")
+PY
+sudo ls -ln /opt/verifact/secrets       # both files: owner 10001 10001, -r--------, size > 0
+sudo -u deploy grep -c -E '^(TELEGRAM_BOT_TOKEN|VERIFACT_BOT_API_KEY)=' /opt/verifact/.env   # 0
+printf 'COMPOSE_PROFILES=bot\n' | sudo -u deploy tee -a /opt/verifact/.env >/dev/null
+sudo -u deploy /opt/verifact/deploy.sh reload
+```
+Nothing here prints a secret: the values go from `.env` to the files inside Python, and the checks show
+only owners, modes, sizes and a count. The API key's hash is already in `VERIFACT_API_KEY_HASHES` and
+stays; the API doesn't restart for this `reload` unless something else in `.env` changed.
 
 ---
 
@@ -385,12 +454,16 @@ The day-to-day runbook (status, logs, resources, firewall checks, updates, what 
 **What a deploy does** (`deploy.sh deploy <commit>`):
 1. Checks out that commit's `deploy/` files, so the compose file and Caddyfile always match the code.
 2. Pulls `ghcr.io/the-rogue-developer/verifact-api:sha-<first 12>`, and `verifact-bot` with the same tag when the bot is on.
-3. Recreates the API (and the bot), restarting Caddy only if its file changed.
-4. Waits for Docker's health checks: the API's, and the bot's when it's on. It fails early if a container
-   crash-loops: a server that can't load its models exits, and so does a bot that can't read its secrets.
+3. Recreates redis, the API and Caddy (restarting Caddy only if its file changed) and waits for the API's
+   health check. It fails early if the API crash-loops: a server that can't load its models exits.
+4. Only then, when the bot is on, starts the bot on its own and waits for its health check. The bot is
+   never in the same `docker compose up` as the API, so a bot problem can't stop the API
+   ([incident 2026-12-07](operations.md#incident-2026-12-07-the-bot-took-the-api-down)).
 
 - **If it's healthy:** it records the commit, keeps the previous one for rollback, and removes older images.
-- **If not:** it starts the previous commit again and exits 1, so the workflow turns red.
+- **If not** (the API or the bot): it starts the previous commit again and exits 1, so the workflow turns
+  red. `reload` is different: a bot that fails there is a setup mistake, so the API keeps running, the bot
+  is stopped and `reload` exits 1 ([`operations.md`](operations.md#the-telegram-bot)).
 
 Deploys have about 35 s of downtime. Running the new version beside the old one would need twice the memory, which a 4 GB VM doesn't have.
 

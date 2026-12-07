@@ -136,3 +136,12 @@ jobs:
         run: |
           pip install pytest==9.2.0
           python -m pytest -q -s tests/test_bot_container.py
+      # deploy.sh with the REAL deploy/docker-compose.yml, real Caddy/Redis images and real Docker: the bot
+      # starts only after the API is healthy, a failing bot never stops the API, a bad release rolls back.
+      # Added after the 2026-12-07 incident, a compose-level error that no test saw (docs/operations.md).
+      # x86-64 only, like the server; the compose file is the same on both architectures.
+      - name: deploy.sh + the real compose file (bot after the API; rollback; reload keeps the API)
+        if: matrix.arch == 'amd64'
+        env:
+          VERIFACT_BOT_IMAGE: verifact-bot:ci
+        run: python -m pytest -q tests/test_deploy_compose.py

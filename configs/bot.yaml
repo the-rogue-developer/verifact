@@ -28,6 +28,16 @@ bot:
   # configs/serving.yaml (a test checks it).
   cache_hours: 24
 
+  # Feedback (M4): the 👍/👎 buttons under a result. A press calls POST /feedback at once (no model, so
+  # it doesn't queue behind the checks). Presses are limited per Telegram user, like checks.
+  feedback_timeout_s: 10
+  callback_limits:
+    per_minute: 10
+    per_day: 200
+  # The consent line says a result can be rated for this long. Must match feedback.pending_ttl_s in
+  # configs/serving.yaml (a test checks it).
+  feedback_hours: 24
+
   max_chars: 2000                   # api.max_chars; a longer message is refused before calling the API
   max_claims_shown: 5               # a reply shows at most this many claims (Telegram allows 4,096 characters)
   snippet_chars: 280                # evidence excerpt length in a reply

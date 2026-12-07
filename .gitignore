@@ -27,3 +27,5 @@ mlruns/
 /secrets/
 # database dumps, wherever they land by mistake (copies belong in VERIFACT_PRIVATE_DIR, outside the repo)
 *.dump
+# feedback exports (other people's claims; copies belong in VERIFACT_PRIVATE_DIR, outside the repo)
+feedback-*.jsonl

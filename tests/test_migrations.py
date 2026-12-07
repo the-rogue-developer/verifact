@@ -18,16 +18,38 @@ def test_the_repository_migrations_follow_every_rule():
     assert cm.problems() == []
 
 
-def test_the_api_role_may_only_insert_into_the_check_log():
-    """Every privilege verifact_app holds, across all migrations. A new grant must be added here on purpose;
-    PR B adds the feedback table's narrow, column-level grants (docs/plans/m4.md, change 1)."""
+def test_every_privilege_of_the_api_role_is_pinned():
+    """Every privilege verifact_app holds, across all migrations. A new grant must be added here on purpose.
+
+    Check log (0001): INSERT only. Feedback (0002, docs/plans/m4.md, change 1): exactly what the upsert
+    INSERT ... ON CONFLICT (check_id) DO UPDATE needs: INSERT on the columns the API sets, UPDATE on the
+    columns a later vote may change, SELECT on the conflict target only. Nothing on review_status, nothing
+    to read the stored text back. tests/test_deploy_compose.py checks the same on a live database."""
     granted = set()
     for path in cm.files():
         for statement in cm.statements(path.read_text(encoding="utf-8")):
             for role, privilege, table in cm.grants(statement):
                 assert role == cm.APP_ROLE, f"{path.name}: a grant to {role}"
                 granted.add((privilege, table))
-    assert granted == {("INSERT", "checks"), ("INSERT", "check_claims")}
+    assert granted == {
+        ("INSERT", "checks"), ("INSERT", "check_claims"),
+        ("INSERT (CHECK_ID, REQUEST_ID, CHANNEL, RATING, REASON, COMMENT, LANGUAGE, VERDICT, MODEL_KEY, "
+         "MESSAGE_HMAC, HMAC_KEY_ID, CLAIMS_SCRUBBED)", "feedback"),
+        ("UPDATE (RATING, REASON, COMMENT, UPDATED_AT)", "feedback"),
+        ("SELECT (CHECK_ID)", "feedback"),
+        ("INSERT", "feedback_claims"),
+    }
+
+
+def test_the_feedback_sql_needs_no_more_than_those_grants():
+    """The API's statements read only check_id (the conflict target) and never EXCLUDED.<column>, which
+    would need SELECT on that column; the claims use DO NOTHING without a target (no SELECT at all)."""
+    from verifact.store.feedback import INSERT_FEEDBACK_CLAIM, UPSERT_FEEDBACK
+
+    assert "EXCLUDED" not in UPSERT_FEEDBACK.upper()
+    assert "ON CONFLICT (check_id) DO UPDATE SET rating = %s, reason = %s, comment = %s, updated_at = now()"         in UPSERT_FEEDBACK
+    assert INSERT_FEEDBACK_CLAIM.endswith("ON CONFLICT DO NOTHING")
+    assert "RETURNING" not in UPSERT_FEEDBACK.upper() + INSERT_FEEDBACK_CLAIM.upper()
 
 
 ALLOWED = [

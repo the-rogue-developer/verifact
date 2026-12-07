@@ -19,6 +19,8 @@ Environment (secrets only ever come from here, never from git):
 
 The check log (M4, verifact.store) is on when the store's secret files are readable (store.secrets_dir);
 it writes in a background thread, so a database that is down or slow never delays a request.
+Feedback (M4, PR B: POST /feedback) is on when the check log is: /verify then returns a check_id that can be
+rated for 24 hours, and a vote is written at once (503 if the database can't take it).
 """
 
 from __future__ import annotations
@@ -42,10 +44,11 @@ from .. import __version__
 from ..preprocess.clean import clean_text
 from ..serving.loader import check_serving_config, load_serving, load_serving_config
 from ..store import CheckRecord, claim_rows, open_check_log
+from ..store.feedback import FeedbackStore, PendingChecks, build_record, new_check_id, pending_entry
 from .cache import make_cache
 from .limits import BodySizeLimit, InvalidApiKey, RateLimiter, channel_of, identify, parse_key_hashes
 from .logs import configure_logging, event
-from .schemas import ErrorBody, Health, VerifyRequest, VerifyResponse, Version
+from .schemas import ErrorBody, FeedbackRequest, FeedbackResponse, Health, VerifyRequest, VerifyResponse, Version
 from .service import Busy, VerifyService
 
 log = logging.getLogger("verifact.api")
@@ -79,6 +82,14 @@ def create_app(config_path: str | None = None, overrides: list[str] | None = Non
     cache = make_cache(cfg["cache"], redis_url)
     limiter = RateLimiter(api_cfg["rate_limits"], redis_url or "memory://")
     check_log = open_check_log(cfg["store"], store_connect) if cfg.get("store") else None
+    feedback_cfg = cfg.get("feedback") or {}
+    pending = feedback_store = feedback_limiter = None
+    if check_log is not None and check_log.connect is not None and feedback_cfg.get("enabled", True):
+        pending = PendingChecks(make_cache({"ttl_s": feedback_cfg["pending_ttl_s"],
+                                            "memory_entries": feedback_cfg["memory_entries"],
+                                            "redis_timeout_s": cfg["cache"].get("redis_timeout_s", 0.5)}, redis_url))
+        feedback_store = FeedbackStore(check_log.connect, backoff_s=float(feedback_cfg["backoff_s"]))
+        feedback_limiter = RateLimiter(feedback_cfg["rate_limits"], redis_url or "memory://", scope="feedback")
     loader = loader or load_serving
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     state = {"status": "loading", "error": None, "service": None, "info": {}}
@@ -121,6 +132,7 @@ def create_app(config_path: str | None = None, overrides: list[str] | None = Non
     app.state.ready = ready
     app.state.verifact = state
     app.state.check_log = check_log
+    app.state.feedback_store = feedback_store
 
     def log_check(request: Request, status: int, latency_ms: float) -> None:
         """Queue the check-log record of a /verify request that passed the rate limit (never raises)."""
@@ -208,8 +220,50 @@ def create_app(config_path: str | None = None, overrides: list[str] | None = Non
         if check_log is not None:
             request.state.check.update(language=result["language"], verdict=result["verdict"],
                                        n_claims=len(result["claims"]), cache_hit=cached, claims=claim_rows(result))
+        check_id = None
+        if pending is not None:
+            # A new token for every answer (cache hits too): each one is handed to exactly one requester, so
+            # "one vote per check" needs no voter identity.
+            check_id = new_check_id()
+            entry = pending_entry(request_id=request.state.request_id, channel=channel, result=result,
+                                  model_key=service.model_key, message_hmac=request.state.check["message_hmac"],
+                                  hmac_key_id=check_log.hmac_key_id)
+            await asyncio.to_thread(pending.put, check_id, entry)
         latency = round((time.perf_counter() - request.state.started) * 1000, 1)
-        return {**result, "request_id": request.state.request_id, "cached": cached, "latency_ms": latency}
+        return {**result, "request_id": request.state.request_id, "cached": cached, "latency_ms": latency,
+                "check_id": check_id}
+
+    feedback_errors = {code: {"model": ErrorBody} for code in (401, 404, 413, 422, 429, 503)}
+
+    @app.post("/feedback", response_model=FeedbackResponse, responses=feedback_errors, summary="Rate a check")
+    async def feedback(body: FeedbackRequest, request: Request,
+                       x_api_key: str | None = Header(None, description="Trusted clients only")):
+        """One rating per check (a later one replaces it). Stored with the check's claims, scrubbed of phone
+        numbers, emails, links, @handles and ID numbers; the text is kept for 180 days."""
+        try:
+            client = identify(x_api_key, request.client.host if request.client else None, key_hashes)
+        except InvalidApiKey:
+            return _error(401, "invalid API key", request)
+        request.state.fields["client"] = client.tier
+        if feedback_store is None:
+            return _error(503, "feedback is not available on this server", request)
+        allowed, retry_after, rule = feedback_limiter.check(client)
+        if not allowed:
+            request.state.fields["limit"] = rule
+            return _error(429, "rate limit exceeded", request, {"Retry-After": str(retry_after)})
+        item = await asyncio.to_thread(pending.get, body.check_id)
+        if item is None:
+            return _error(404, "unknown check, or more than 24 hours old: check the message again to rate it", request)
+        record, comment_removed = build_record(body.check_id, item, body.rating, body.reason, body.comment)
+        removed = dict(record.claims_scrubbed)
+        for kind, n in comment_removed.items():
+            removed[kind] = removed.get(kind, 0) + n
+        request.state.fields.update(rating=body.rating, reason=body.reason, channel=record.channel,
+                                    scrubbed=removed or None)
+        if not await asyncio.to_thread(feedback_store.save, record):
+            return _error(503, "the rating can't be saved right now (nothing was stored); please try again later",
+                          request, {"Retry-After": "60"})
+        return {"request_id": request.state.request_id, "saved": True}
 
     @app.get("/health", response_model=Health, responses={503: {"model": Health}}, summary="Readiness")
     async def health():

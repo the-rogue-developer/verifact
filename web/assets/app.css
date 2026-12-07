@@ -160,3 +160,13 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .about ul { margin: 0; padding-left: 1.1rem; }
 .about li { margin-bottom: .5rem; }
+
+/* Feedback (M4) */
+.feedback { margin-top: 1.4rem; padding-top: 1rem; border-top: 1px solid var(--line, #ddd); }
+.feedback-buttons { display: flex; gap: .6rem; flex-wrap: wrap; margin: .4rem 0; }
+.feedback-buttons .chip[aria-pressed="true"] { font-weight: 600; outline: 2px solid currentColor; }
+.feedback-more { display: grid; gap: .4rem; margin-top: .6rem; }
+.feedback-more[hidden], #reason-row[hidden] { display: none; }
+#reason-row { display: grid; gap: .4rem; }
+.feedback select, .feedback textarea { font: inherit; width: 100%; box-sizing: border-box; }
+.consent { font-size: .85rem; }

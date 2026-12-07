@@ -214,6 +214,12 @@ if [[ "$args" == *" compose "* ]]; then
       [[ -f "$FAKE/migration_fails" && "$input" == *"INSERT INTO schema_migrations"* ]] && exit 1
       sed -nE "s/^INSERT INTO schema_migrations .* VALUES \(([0-9]+), '[^']*', '([0-9a-f]+)'\);$/\1 \2/p" \
         <<<"$input" >>"$FAKE/applied"
+      # Feedback (M4, PR B): the export's cutoff and rows, how many rows were marked, the review's count.
+      [[ -f "$FAKE/export_fails" && "$input" == *json_build_object* ]] && exit 1
+      [[ "$args" == *"SELECT now()"* ]] && echo "2026-12-06 10:00:00.5+00"
+      [[ "$input" == *json_build_object* ]] && cat "$FAKE/export_rows" 2>/dev/null
+      [[ "$input" == *"SET review_status = 'exported'"* ]] && grep -c . "$FAKE/export_rows"
+      [[ "$input" == *"reviewed_at = now()"* ]] && cat "$FAKE/review_count" 2>/dev/null
       [[ "$args" == *"SELECT version"* ]] && cat "$FAKE/applied" 2>/dev/null ;;
     *" exec -T postgres pg_dump "*) [[ -f "$FAKE/dump_fails" ]] && exit 1; echo "PGDMP fake dump" ;;
     *" exec -T postgres pg_restore "*) cat >/dev/null; [[ -f "$FAKE/dump_bad" ]] && exit 1 ;;
@@ -410,7 +416,7 @@ def test_first_deploy_failure_has_nothing_to_roll_back_to(server):
 @needs_bash
 @pytest.mark.parametrize("command", [f"deploy {A}; rm -rf /", "deploy main", f"deploy {A[:12]}",
                                      "shell", f"deploy {A} extra", "rollback", "", "flush-cache", "stop-api",
-                                     "reload", "backup", "nightly"])
+                                     "reload", "backup", "nightly", "export-feedback", "review accepted 1"])
 def test_the_ci_key_can_only_deploy_roll_back_or_look(server, command):
     result = server(ssh=command)
     assert result.returncode == 1
@@ -752,6 +758,102 @@ def test_nightly_runs_retention_before_the_backup(server):
 
 
 @needs_bash
+def test_nightly_also_removes_old_feedback_text_and_rows(server):
+    server.env_file(DB_ENV)
+    server.db_secrets()
+    assert server("deploy", A).returncode == 0
+    result = server("nightly")
+    assert result.returncode == 0, result.stderr
+    psql = server.read("psql_input")
+    # Only once migration 0002 is there (a psql \if, so a database from before PR B is fine).
+    assert "SELECT to_regclass('public.feedback') IS NOT NULL AS has_feedback \\gset" in psql
+    assert "UPDATE feedback SET comment = NULL, text_removed_at = now()" in psql
+    assert "f.created_at < now() - interval '180 days'" in psql
+    assert "DELETE FROM feedback WHERE created_at < now() - interval '1 year';" in psql
+    assert psql.index("DELETE FROM feedback_claims") < psql.index("DELETE FROM feedback WHERE")
+    assert "feedback text older than 180 days removed" in result.stderr
+
+
+@needs_bash
+def test_old_feedback_exports_are_deleted_by_nightly(server):
+    server.env_file(DB_ENV)
+    server.db_secrets()
+    assert server("deploy", A).returncode == 0
+    exports = server.home / "exports"
+    exports.mkdir(mode=0o700)
+    now = __import__("time").time()
+    for name, days in {"feedback-old.jsonl": 31, "feedback-new.jsonl": 3}.items():
+        (exports / name).write_text("{}\n")
+        os.utime(exports / name, (now - days * 86400, now - days * 86400))
+    assert server("nightly").returncode == 0
+    assert sorted(p.name for p in exports.iterdir()) == ["feedback-new.jsonl"]
+
+
+EXPORT_ROWS = '{"id": 7, "rating": "down", "claims": [{"claim": "Call [PHONE] now"}]}\n{"id": 9, "rating": "up"}\n'
+
+
+@needs_bash
+def test_export_writes_settled_votes_privately_then_marks_them(server):
+    server.env_file(DB_ENV)
+    server.db_secrets()
+    assert server("deploy", A).returncode == 0
+    result = server("export-feedback", export_rows=EXPORT_ROWS)
+    assert result.returncode == 0, result.stderr
+    [export] = (server.home / "exports").glob("feedback-*.jsonl")
+    assert export.read_text(encoding="utf-8") == EXPORT_ROWS
+    assert oct(export.stat().st_mode & 0o777) == "0o600"
+    assert oct((server.home / "exports").stat().st_mode & 0o777) == "0o700"
+    assert "(2 votes, 2 marked exported)" in result.stderr
+    psql = server.read("psql_input")
+    assert psql.index("json_build_object") < psql.index("SET review_status = 'exported'")
+    # The same cutoff for the rows written and the rows marked: nothing is marked that isn't in the file.
+    calls = [line for line in server.read("psql_calls").splitlines() if "cutoff=" in line]
+    assert len(calls) == 2 and all("cutoff=2026-12-06 10:00:00.5+00" in line for line in calls)
+    # The export holds no check_id or request_id (nothing to join a vote back to the check log by hand).
+    assert "'check_id'" not in psql and "'request_id'" not in psql
+
+
+@needs_bash
+def test_an_empty_or_failed_export_leaves_no_file_and_marks_nothing(server):
+    server.env_file(DB_ENV)
+    server.db_secrets()
+    assert server("deploy", A).returncode == 0
+    result = server("export-feedback")
+    assert result.returncode == 0 and "no new feedback" in result.stderr
+    result = server("export-feedback", export_rows=EXPORT_ROWS, export_fails="x")
+    assert result.returncode == 1 and "nothing exported" in result.stderr
+    assert not list((server.home / "exports").iterdir())                 # not even a .partial file
+    assert "SET review_status = 'exported'" not in server.read("psql_input")
+
+
+@needs_bash
+@pytest.mark.parametrize("args", [("review", "maybe", "1"), ("review", "accepted", "1;DROP TABLE feedback"),
+                                  ("review", "accepted", "a,b"), ("review", "accepted"), ("review",)])
+def test_review_refuses_anything_but_a_status_and_ids(server, args):
+    server.env_file(DB_ENV)
+    server.db_secrets()
+    assert server("deploy", A).returncode == 0
+    before = server.read("psql_input")
+    result = server(*args)
+    assert result.returncode == 1 and "usage: review" in result.stderr
+    assert server.read("psql_input") == before                           # never reached the database
+
+
+@needs_bash
+def test_review_marks_only_exported_votes(server):
+    server.env_file(DB_ENV)
+    server.db_secrets()
+    assert server("deploy", A).returncode == 0
+    result = server("review", "accepted", "12,15,16", review_count="2")
+    assert result.returncode == 0, result.stderr
+    psql = server.read("psql_input")
+    assert "SET review_status = 'accepted', reviewed_at = now()" in psql
+    assert "WHERE id IN (12,15,16) AND review_status <> 'new'" in psql
+    assert "2 of 3 votes marked accepted" in result.stderr and "1 ids are unknown or not exported" in result.stderr
+    assert server("status", "x", "y").returncode == 1                     # only review takes three words
+
+
+@needs_bash
 def test_no_backup_without_a_running_database(server):
     assert server("deploy", A).returncode == 0
     result = server("backup")
@@ -771,7 +873,8 @@ def test_the_laptop_runs_the_same_postgres_as_the_server():
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 @pytest.mark.parametrize("path", ["secrets/postgres_password", "secrets/api/db_password", "backups/verifact-x.dump",
-                                  "verifact-20261207.dump"])
+                                  "verifact-20261207.dump", "feedback-20261214T0230Z.jsonl",
+                                  "data/processed/feedback-202612141030.jsonl"])
 def test_local_secrets_and_stray_dumps_are_never_committed(path):
     # Asks git itself: a pattern with a trailing comment, for example, silently matches nothing.
     result = subprocess.run(["git", "-c", "safe.directory=*", "check-ignore", "-q", path], cwd=ROOT)
@@ -787,9 +890,10 @@ def test_copies_of_server_data_go_to_the_private_folder_outside_the_repo():
         if doc.parent.name != "plans":                 # the plan names it only to rule it out
             assert "data/feedback" not in text, doc
         copies += [(doc, line) for line in text.splitlines() if line.lstrip().startswith("scp verifact-vm:")]
-    assert copies, "the weekly backup copy is documented"
+    assert len(copies) >= 2, "the weekly backup and feedback copies are documented"
     ops = (ROOT / "docs" / "operations.md").read_text(encoding="utf-8")
     assert '$dest = Join-Path $env:VERIFACT_PRIVATE_DIR "backups"' in ops
+    assert '$dest = Join-Path $env:VERIFACT_PRIVATE_DIR "feedback"' in ops         # the weekly review (PR B)
     assert "git -C $dest rev-parse --show-toplevel" in ops          # refuses a folder inside a git repo
     for doc, line in copies:
         assert "$dest" in line, f"{doc.name}: {line.strip()}"

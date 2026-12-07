@@ -565,6 +565,24 @@ the message or claim text, an IP address or a Telegram ID. Design and reasons:
    sudo docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'
    ```
    Postgres should use ~50 MB of its 128 MB cap.
+10. **Feedback (M4, PR B).** Once the PR that added 👍/👎 is merged and deployed, the deploy has already
+    applied migration 0002 (the `feedback` tables) and the site shows the buttons. Install that PR's
+    `deploy.sh` too: its `nightly` removes feedback text after 180 days, and it adds `export-feedback`
+    and `review`.
+    ```bash
+    cd /
+    sudo install -o deploy -g deploy -m 750 /opt/verifact/repo/deploy/deploy.sh /opt/verifact/deploy.sh
+    sudo docker exec verifact-postgres-1 psql -U verifact -d verifact -At -c \
+      "SELECT string_agg(version::text, ',' ORDER BY version) FROM schema_migrations"    # 1,2
+    ```
+    Then rate one check on the web page (👍: "Thanks, saved.") and one in the bot (👎, then a reason):
+    ```bash
+    sudo docker exec verifact-postgres-1 psql -U verifact -d verifact -c \
+      "SELECT id, channel, rating, reason, left(comment, 40) FROM feedback ORDER BY id DESC LIMIT 5"
+    ```
+    Expect a `web` and a `bot` row. The weekly review: [`operations.md`](operations.md#feedback).
+    **Feedback off, check log on:** add `feedback.enabled=false` to `VERIFACT_SET_EXTRA` in `.env`, then
+    `reload`: `/verify` returns `check_id: null`, so the page and the bot show no buttons.
 
 **Turn it off:** remove `db` from `COMPOSE_PROFILES`, then `reload`: the Postgres container is removed,
 its data volume `verifact_pg-data` and the backups stay. While the files in `secrets/api/` exist, the

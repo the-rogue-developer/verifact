@@ -1,8 +1,9 @@
 // VeriFact page: form → POST /verify (same origin, anonymous: no API key) → result card.
+// Under a result: 👍/👎 → POST /feedback {check_id, rating}, then an optional reason and comment (M4).
 // Text from the server (claims, evidence) is only ever set with textContent, never as HTML.
 import {
-  CLIENT_TIMEOUT_MS, MAX_CHARS, charCount, describeError, describeLabel, describeVerdict, formatScore, licenceOf,
-  safeUrl,
+  CLIENT_TIMEOUT_MS, COMMENT_MAX_CHARS, FEEDBACK_REASONS, MAX_CHARS, charCount, describeError, describeFeedbackError,
+  describeLabel, describeVerdict, feedbackBody, formatScore, licenceOf, safeUrl,
 } from "./logic.js";
 
 const $ = (id) => document.getElementById(id);
@@ -142,15 +143,113 @@ function render(body) {
     renderScores(node.querySelector(".score-list"), {...claim, evidence});
     claims.append(node);
   }
+  setupFeedback(body.check_id);
   show("result", true);
   $("result").scrollIntoView({behavior: "smooth", block: "start"});
 }
+
+// ---- feedback (M4) ----------------------------------------------------------------------------------
+// One rating per check: a later one (the other button, or the reason and comment) replaces it on the server.
+let checkId = null;       // the shown result's check_id; null when the server takes no ratings
+let rating = null;        // the rating the server has saved for it
+const rateButtons = [$("rate-up"), $("rate-down")];
+const reasonSelect = $("reason");
+const comment = $("comment");
+
+const noReason = el("option", null, "Choose one (optional)");
+noReason.value = "";
+reasonSelect.append(noReason);
+for (const [code, label] of FEEDBACK_REASONS) {
+  const option = el("option", null, label);
+  option.value = code;
+  reasonSelect.append(option);
+}
+
+function updateCommentCounter() {
+  $("comment-counter").textContent = `${charCount(comment.value)} / ${COMMENT_MAX_CHARS}`;
+}
+
+function setupFeedback(id) {
+  checkId = id || null;
+  rating = null;
+  show("feedback", Boolean(checkId));
+  for (const button of rateButtons) {
+    button.disabled = false;
+    button.setAttribute("aria-pressed", "false");
+  }
+  show("feedback-more", false);
+  $("feedback-status").textContent = "";
+  reasonSelect.value = "";
+  comment.value = "";
+  updateCommentCounter();
+}
+
+// Returns null when saved, otherwise the sentence to show.
+async function sendFeedback(body) {
+  let response;
+  try {
+    response = await fetch("/feedback", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(body),
+      credentials: "omit",
+      cache: "no-store",
+    });
+  } catch {
+    return describeFeedbackError({network: true});
+  }
+  return response.ok ? null : describeFeedbackError({status: response.status,
+                                                     retryAfter: response.headers.get("Retry-After")});
+}
+
+async function rate(value) {
+  const id = checkId;
+  if (!id) return;
+  for (const button of rateButtons) button.disabled = true;
+  $("feedback-status").textContent = "Saving…";
+  const problem = await sendFeedback(feedbackBody(id, value));
+  if (id !== checkId) return;                     // a new check replaced this result meanwhile
+  for (const button of rateButtons) button.disabled = false;
+  if (problem) {
+    $("feedback-status").textContent = problem;
+    return;
+  }
+  rating = value;
+  $("rate-up").setAttribute("aria-pressed", String(value === "up"));
+  $("rate-down").setAttribute("aria-pressed", String(value === "down"));
+  $("feedback-status").textContent = value === "up" ? "Thanks, saved. You can add a comment below (optional)."
+                                                    : "Thanks, saved. What was wrong? (optional)";
+  show("reason-row", value === "down");
+  show("feedback-more", true);
+}
+
+for (const button of rateButtons) {
+  button.addEventListener("click", () => rate(button.id === "rate-up" ? "up" : "down"));
+}
+comment.addEventListener("input", updateCommentCounter);
+$("feedback-more").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const id = checkId;
+  if (!id || !rating) return;
+  $("feedback-send").disabled = true;
+  const problem = await sendFeedback(feedbackBody(id, rating, rating === "down" ? reasonSelect.value : "",
+                                                  comment.value));
+  $("feedback-send").disabled = false;
+  if (id !== checkId) return;
+  if (problem) {
+    $("feedback-status").textContent = problem;
+    return;
+  }
+  show("feedback-more", false);
+  $("feedback-status").textContent = "Thanks, your feedback is saved.";
+});
 
 async function check(text) {
   busy = true;
   updateButton();
   show("error", false);
   show("result", false);
+  setupFeedback(null);
   show("progress", true);
   $("progress").scrollIntoView({behavior: "smooth", block: "nearest"});
   const started = Date.now();

@@ -72,6 +72,17 @@ store:                           # the check log (M4): verifact.store, docs/plan
   summary_interval_s: 3600       # a log line with the written / dropped counters
   hmac_key_id: 1                 # raise when checklog_hmac_key is replaced (stored with each row)
 
+feedback:                        # 👍/👎 on a check (M4, PR B): verifact.store.feedback, docs/plans/m4.md
+  # On only when the check log is (it uses the same database and secrets). Off: /verify returns
+  # check_id null and /feedback answers 503.
+  enabled: true
+  pending_ttl_s: 86400           # a check can be rated for 24 h (its claims wait in Redis, like the verdict cache)
+  memory_entries: 5000           # without Redis (the laptop): pending checks kept in memory
+  backoff_s: 30                  # after a failed connect, refuse votes at once for this long (503)
+  rate_limits:
+    anonymous: ["10/minute", "100/day"]       # per client IP
+    api_key: ["60/minute", "5000/day"]        # per key: the bot's users share one key; the bot limits each one
+
 cache:
   enabled: true
   ttl_s: 86400                   # 24 h; cached values hold the extracted claims, so keep it short

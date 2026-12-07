@@ -51,20 +51,39 @@ class TelegramClient:
         return await self.call("getMe")
 
     async def get_updates(self, offset: int | None, timeout: int) -> list[dict]:
-        payload = {"timeout": timeout, "allowed_updates": ["message"]}
+        # callback_query: the 👍/👎 buttons under a result (M4). Nothing else is asked for.
+        payload = {"timeout": timeout, "allowed_updates": ["message", "callback_query"]}
         if offset is not None:
             payload["offset"] = offset
         return await self.call("getUpdates", payload, timeout=timeout + POLL_GRACE_S)
 
-    async def send_message(self, chat_id: int, text: str, reply_to: int | None = None) -> dict:
+    async def send_message(self, chat_id: int, text: str, reply_to: int | None = None,
+                           reply_markup: dict | None = None) -> dict:
         payload = {"chat_id": chat_id, "text": text, "link_preview_options": {"is_disabled": True}}
         if reply_to is not None:
             payload["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}
+        if reply_markup is not None:
+            payload["reply_markup"] = reply_markup
         return await self.call("sendMessage", payload)
 
-    async def edit_message(self, chat_id: int, message_id: int, text: str) -> dict:
-        return await self.call("editMessageText", {"chat_id": chat_id, "message_id": message_id, "text": text,
-                                                   "link_preview_options": {"is_disabled": True}})
+    async def edit_message(self, chat_id: int, message_id: int, text: str, reply_markup: dict | None = None) -> dict:
+        payload = {"chat_id": chat_id, "message_id": message_id, "text": text,
+                   "link_preview_options": {"is_disabled": True}}
+        if reply_markup is not None:
+            payload["reply_markup"] = reply_markup
+        return await self.call("editMessageText", payload)
+
+    async def edit_reply_markup(self, chat_id: int, message_id: int, reply_markup: dict) -> dict:
+        """Replace the buttons under a message ({"inline_keyboard": []} removes them)."""
+        return await self.call("editMessageReplyMarkup", {"chat_id": chat_id, "message_id": message_id,
+                                                          "reply_markup": reply_markup})
+
+    async def answer_callback(self, callback_id: str, text: str | None = None) -> None:
+        """Every button press must be answered, or the user's app shows a spinner for a while."""
+        payload = {"callback_query_id": callback_id}
+        if text:
+            payload["text"] = text
+        await self.call("answerCallbackQuery", payload)
 
     async def send_typing(self, chat_id: int) -> None:
         await self.call("sendChatAction", {"chat_id": chat_id, "action": "typing"})

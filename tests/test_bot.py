@@ -605,3 +605,128 @@ def test_the_bot_package_imports_no_server_libraries():
     for heavy in ("torch", "fastapi", "transformers", "pydantic", "redis", "numpy"):
         assert not re.search(rf"^\s*(import|from) {heavy}\b", source, re.M)
     assert not re.search(r"^from \.\.(?!config|labels|api\.logs)", source, re.M)
+
+
+# ---- feedback buttons (M4, PR B) ---------------------------------------------------------------
+CHECK_ID = "AbCdEfGhIjKlMnOpQrStUv"
+RATEABLE = {**API_BODY, "check_id": CHECK_ID}
+
+
+def button_update(update_id: int, data: str, chat_type: str = "private", user_id: int = USER_ID) -> dict:
+    return {"update_id": update_id, "callback_query": {
+        "id": f"cb{update_id}", "data": data, "from": {"id": user_id, "is_bot": False},
+        "message": {"message_id": 5001, "chat": {"id": user_id, "type": chat_type}}}}
+
+
+def feedback_api(status: int = 200):
+    def respond(request):
+        if request.url.path == "/feedback":
+            return httpx.Response(status, json={"request_id": "r", "saved": True} if status == 200 else {"detail": "x"})
+        return httpx.Response(200, json=RATEABLE)
+    return FakeApi(respond)
+
+
+def votes(api: FakeApi) -> list[dict]:
+    return [json.loads(r.content) for r in api.requests if r.url.path == "/feedback"]
+
+
+def calls(telegram: FakeTelegram, method: str) -> list[dict]:
+    return [body for m, body in telegram.calls if m == method]
+
+
+def test_a_rateable_result_gets_buttons_and_the_consent_line(tmp_path):
+    telegram, _, _ = run([[text_update(1, SECRET_TEXT)]], tmp_path, api=feedback_api())
+    [edit] = calls(telegram, "editMessageText")
+    assert edit["reply_markup"] == fmt.feedback_keyboard(CHECK_ID)
+    assert "180 days" in edit["text"] and "Telegram ID is not saved" in edit["text"]
+
+
+def test_without_a_check_id_there_are_no_buttons_and_no_consent_line(tmp_path):
+    telegram, _, _ = run([[text_update(1, SECRET_TEXT)]], tmp_path)
+    [edit] = calls(telegram, "editMessageText")
+    assert "reply_markup" not in edit and "180 days" not in edit["text"]
+
+
+def test_thumbs_up_is_saved_with_the_bots_key_and_the_buttons_go(tmp_path):
+    telegram, api, _ = run([[button_update(1, f"fb:u:{CHECK_ID}")]], tmp_path, api=feedback_api())
+    assert votes(api) == [{"check_id": CHECK_ID, "rating": "up"}]
+    assert api.requests[0].headers["X-API-Key"] == KEY and api.requests[0].url == "http://api:8000/feedback"
+    assert calls(telegram, "answerCallbackQuery") == [{"callback_query_id": "cb1", "text": fmt.FEEDBACK_SAVED}]
+    assert calls(telegram, "editMessageReplyMarkup") == [
+        {"chat_id": CHAT_ID, "message_id": 5001, "reply_markup": {"inline_keyboard": []}}]
+
+
+def test_thumbs_down_asks_for_a_reason_and_the_reason_replaces_the_vote(tmp_path):
+    batches = [[button_update(1, f"fb:d:{CHECK_ID}")], [button_update(2, f"fb:r:c:{CHECK_ID}")]]
+    telegram, api, _ = run(batches, tmp_path, api=feedback_api())
+    assert votes(api) == [{"check_id": CHECK_ID, "rating": "down"},
+                          {"check_id": CHECK_ID, "rating": "down", "reason": "claim_wrong"}]
+    first, second = calls(telegram, "editMessageReplyMarkup")
+    assert first["reply_markup"] == fmt.reason_keyboard(CHECK_ID) and second["reply_markup"] == {"inline_keyboard": []}
+    assert [a["text"] for a in calls(telegram, "answerCallbackQuery")] == [fmt.FEEDBACK_ASK_REASON, fmt.FEEDBACK_SAVED]
+
+
+@pytest.mark.parametrize("status, answer, buttons_removed", [
+    (404, fmt.FEEDBACK_EXPIRED, True),            # too old: nothing to retry
+    (503, fmt.FEEDBACK_UNAVAILABLE, False),       # the database is down: keep the buttons for later
+    (429, fmt.FEEDBACK_LIMITED, False),
+    (500, fmt.FEEDBACK_FAILED, False),
+])
+def test_a_vote_that_was_not_saved_says_so(tmp_path, status, answer, buttons_removed):
+    telegram, _, _ = run([[button_update(1, f"fb:u:{CHECK_ID}")]], tmp_path, api=feedback_api(status))
+    assert calls(telegram, "answerCallbackQuery") == [{"callback_query_id": "cb1", "text": answer}]
+    assert bool(calls(telegram, "editMessageReplyMarkup")) is buttons_removed
+
+
+@pytest.mark.parametrize("update", [
+    button_update(1, "fb:u:short"), button_update(1, "something-else"), button_update(1, f"fb:r:z:{CHECK_ID}"),
+    button_update(1, f"fb:u:{CHECK_ID}", chat_type="group"),
+])
+def test_odd_or_group_buttons_never_reach_the_api_but_are_answered(tmp_path, update):
+    telegram, api, _ = run([[update]], tmp_path, api=feedback_api())
+    assert votes(api) == []
+    assert calls(telegram, "answerCallbackQuery") == [{"callback_query_id": "cb1"}]
+
+
+def test_button_presses_have_their_own_per_user_limit(tmp_path):
+    cfg = config(callback_limits={"per_minute": 2, "per_day": 200})
+    batches = [[button_update(i, f"fb:u:{CHECK_ID}") for i in range(1, 4)]]
+    telegram, api, _ = run(batches, tmp_path, api=feedback_api(), cfg=cfg)
+    assert len(votes(api)) == 2
+    assert calls(telegram, "answerCallbackQuery")[-1]["text"] == fmt.FEEDBACK_LIMITED
+
+
+def test_every_button_fits_telegrams_64_byte_limit():
+    buttons = [b for row in fmt.feedback_keyboard(CHECK_ID)["inline_keyboard"] + fmt.reason_keyboard(CHECK_ID)[
+        "inline_keyboard"] for b in row]
+    assert len(buttons) == 2 + len(fmt.REASONS)
+    for button in buttons:
+        assert len(button["callback_data"].encode()) <= 64 and fmt.parse_callback(button["callback_data"])
+    from verifact.store.feedback import REASONS
+    assert {reason for reason, _ in fmt.REASONS.values()} == set(REASONS)
+
+
+def test_the_bot_asks_telegram_for_button_presses(tmp_path):
+    telegram, _, _ = run([[]], tmp_path)
+    assert calls(telegram, "getUpdates")[0]["allowed_updates"] == ["message", "callback_query"]
+
+
+def test_the_feedback_promise_matches_the_server_and_the_web_page():
+    cfg = load_bot_config(str(ROOT / "configs" / "bot.yaml"), env={})
+    serving = yaml.safe_load((ROOT / "configs" / "serving.yaml").read_text(encoding="utf-8"))
+    assert cfg["feedback_hours"] * 3600 == serving["feedback"]["pending_ttl_s"]
+    assert f"{cfg['feedback_hours']} hours" in fmt.start_text(cfg, 24)
+    page = " ".join((ROOT / "web" / "index.html").read_text(encoding="utf-8").split())
+    deploy = (ROOT / "deploy" / "deploy.sh").read_text(encoding="utf-8")
+    assert 'FEEDBACK_TEXT_KEEP="${FEEDBACK_TEXT_KEEP:-180 days}"' in deploy
+    for text in (fmt.RATE_CONSENT, fmt.start_text(cfg, 24), page):
+        assert "180 days" in text
+
+
+def test_feedback_logs_hold_no_check_id_and_no_raw_user_id(tmp_path, capsys):
+    bot_logs.setup("INFO")
+    run([[button_update(1, f"fb:d:{CHECK_ID}")]], tmp_path, api=feedback_api())
+    out = capsys.readouterr().out
+    line = next(json.loads(x) for x in out.splitlines() if '"feedback"' in x)
+    assert (line["rating"], line["kind"], line["status"]) == ("down", "ok", 200)
+    assert CHECK_ID not in out and str(USER_ID) not in out

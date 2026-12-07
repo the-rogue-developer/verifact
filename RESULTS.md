@@ -1065,7 +1065,7 @@ with the incident's exact error; it also found a second bug (`docker image ls` w
 ## Data store (Task 3.3, M4)
 
 Plan, decisions and the reasons: [`docs/plans/m4.md`](docs/plans/m4.md). PR A is the database and the
-check log; PR B (next) is the feedback loop.
+check log; PR B is the feedback loop.
 
 ### Check log (PR A)
 
@@ -1112,6 +1112,52 @@ refused, backups checked and pruned, retention before the backup); `tests/test_d
 locally): migrations and a row per check, no text in a full dump, the app role denied 5 of 5, a
 rollback across an added column still writes, a stopped database leaves `/verify` under 2 s, and a
 missing secret skips the database, not the API.
+
+### Feedback loop (PR B)
+
+| | |
+|---|---|
+| What users see | 👍/👎 under every result on the web page (then an optional reason and a comment of up to 280 characters) and in the bot (👎 turns the buttons into six reasons; no comments in the bot). A consent line sits next to the buttons, in English with a Hindi subtitle |
+| When something is stored | Only when someone rates a check. `/verify` returns a `check_id` (128 random bits, new on every answer); the server keeps that check's claims, labels and passage ids for 24 h (Redis, ~0.8 kB). `POST /feedback` takes only `check_id`, `rating`, `reason`, `comment` (`extra="forbid"`): the claims come from the server's copy, so no client can store arbitrary text |
+| What is stored | The check's claims and the comment, **scrubbed** first: phone numbers, emails, links, @handles, UPI IDs, Aadhaar (Verhoeff-checked) and PAN become `[PHONE]`, `[EMAIL]`, `[URL]`, `[HANDLE]`, `[UPI]`, `[ID]`. Names are kept (the named person is the claim). Plus the rating, reason, verdict, labels, passage ids and what kinds were removed; never an IP address, a Telegram ID or who voted |
+| One vote per check | Each `check_id` goes to one requester, so `UNIQUE(check_id)` + `ON CONFLICT DO UPDATE` lets a later vote replace the earlier one without storing a voter identity |
+| Access | `verifact_app` may INSERT a vote's columns, UPDATE only rating, reason, comment and updated time, and SELECT only `check_id` (the conflict target). It can't read a vote, change `review_status` or delete. On a live database 12 probe statements as that role: only `SELECT check_id` is allowed |
+| Honest failures | A vote is written at once (not queued), so `503 "can't be saved right now (nothing was stored)"` is true when the database is down; the page and the bot say so, and the bot keeps its buttons for a retry |
+| Retention | Claim and comment text: 180 days (`nightly`), then NULL. The rest of the vote: 1 year, like the check log. Backups: +7 days |
+| Review | `deploy.sh export-feedback`: votes older than 24 h (settled), as JSON lines, mode 600, marked `exported` only after the file is in place. Copied weekly to the laptop's private folder outside the repo (a guard refuses a folder inside a git repo); `deploy.sh review accepted|rejected <ids>` records the decision |
+
+**Cost**, measured with `scripts/measure_feedback.py` in the API image against Redis and Postgres with the
+production settings (laptop, Docker Desktop; `results/serving/feedback_overhead.json`):
+
+| | Median | p99 | For scale |
+|---|---|---|---|
+| Added to every `/verify` answer: a check_id, the pending entry (817 bytes), its Redis write (in a worker thread) | **0.47 ms** | 0.91 ms | an uncached check takes ~8 s |
+| Scrubbing one claim with a phone number and an email | 0.11 ms | 0.36 ms | only when a vote is stored |
+| Scrubbing a 2,000-character message: English / Hindi | 1.0 / 4.7 ms | 2.5 / 14 ms | the longest message `/verify` accepts |
+| Storing a vote with 3 claims (scrub, one transaction) | **4.4 ms** | 9.5 ms | votes are limited to 10/minute per IP |
+| Disk | ~1.7 kB per vote with 3 claims, indexes included | | 300 votes: 0.5 MB |
+| Memory | no new libraries in the API; Redis: <1 MB for a day's pending checks | | Redis cap 128 MB |
+
+**Tests:**
+- `tests/test_scrub.py` (66): each kind of detail, plus 29 near-misses that must survive. They include
+  "1,40,00,00,000 people", years, dates, prices, amounts after ₹/Rs/INR, 12-digit numbers that fail
+  Verhoeff, "Delhi.in 2020", Devanagari digits and Hindi text right next to a detail.
+- `tests/test_feedback.py`:
+  - the record and its params, the saver's back-off and retry;
+  - check_id on every answer;
+  - a stored vote is scrubbed and a later one replaces it;
+  - 422 for any extra field, 404 for an expired check, 503 that says nothing was stored;
+  - its own rate limit, and logs without text.
+- `tests/test_bot.py` (+17): the buttons, 👍, 👎 then a reason, each failure's answer, forged and group
+  buttons, the per-user limit, the 64-byte limit, and that the promise matches the server and the page.
+- `tests/test_web.py`, `tests/web/logic.test.mjs`: endpoints, reasons, the consent line, the README note.
+- `tests/test_migrations.py`: the six grants, and SQL that needs no more.
+- `tests/test_deploy.py`: export, review, retention, pruning, and the CI key can't run them.
+- `tests/test_deploy_compose.py` (real compose, Postgres, API image, `deploy.sh`):
+  - a vote scrubbed in the database and absent from a full dump;
+  - a re-vote replaces it;
+  - the grant probes;
+  - export, review and 180-day text removal on the real database.
 
 ## Analysis
 

@@ -1,4 +1,5 @@
-"""The bot's client for the VeriFact API: POST /verify over the private network, with the bot's API key.
+"""The bot's client for the VeriFact API: POST /verify and POST /feedback over the private network, with
+the bot's API key.
 
 Every outcome becomes an ApiResult, never an exception, so the reply to the user and the log line are
 decided in one place (format.py / app.py). `kind` is one of:
@@ -9,6 +10,9 @@ decided in one place (format.py / app.py). `kind` is one of:
   down      the API can't be reached (connection refused, DNS, 502 from a proxy)
   rejected  413/422: the API refused the text (too long or empty after cleaning)
   error     anything else (500, an unreadable body)
+For /feedback also:
+  expired   404: the check is unknown or more than 24 hours old
+  unavailable  503: the vote can't be stored right now (nothing was stored)
 """
 
 from __future__ import annotations
@@ -36,10 +40,12 @@ def retry_after_seconds(value: str | None) -> int | None:
 
 
 class ApiClient:
-    def __init__(self, base_url: str, api_key: str, http: httpx.AsyncClient, timeout_s: float):
+    def __init__(self, base_url: str, api_key: str, http: httpx.AsyncClient, timeout_s: float,
+                 feedback_timeout_s: float = 10.0):
         self._url = base_url.rstrip("/") + "/verify"
+        self._feedback_url = base_url.rstrip("/") + "/feedback"
         self._headers = {"X-API-Key": api_key, "Content-Type": "application/json"}
-        self._http, self._timeout = http, timeout_s
+        self._http, self._timeout, self._feedback_timeout = http, timeout_s, feedback_timeout_s
 
     def __repr__(self) -> str:
         return "ApiClient(<key hidden>)"
@@ -65,6 +71,26 @@ class ApiClient:
         retry_after = retry_after_seconds(response.headers.get("Retry-After"))
         kind = {503: "busy", 429: "limited", 504: "slow", 502: "down", 413: "rejected", 422: "rejected"}.get(status, "error")
         return ApiResult(kind, status=status, retry_after=retry_after, api_ms=ms)
+
+
+    async def feedback(self, check_id: str, rating: str, reason: str | None = None) -> ApiResult:
+        """One vote. No comment: the bot asks for none (docs/plans/m4.md, question 6)."""
+        started = time.monotonic()
+        body = {"check_id": check_id, "rating": rating}
+        if reason:
+            body["reason"] = reason
+        try:
+            response = await self._http.post(self._feedback_url, json=body, headers=self._headers,
+                                             timeout=self._feedback_timeout)
+        except httpx.TimeoutException:
+            return ApiResult("slow", api_ms=_ms(started))
+        except httpx.HTTPError:
+            return ApiResult("down", api_ms=_ms(started))
+        status = response.status_code
+        kind = {200: "ok", 404: "expired", 503: "unavailable", 429: "limited", 422: "rejected",
+                502: "down", 504: "slow"}.get(status, "error")
+        return ApiResult(kind, status=status, retry_after=retry_after_seconds(response.headers.get("Retry-After")),
+                         api_ms=_ms(started))
 
 
 def _ms(started: float) -> int:

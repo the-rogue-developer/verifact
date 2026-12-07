@@ -729,9 +729,10 @@ def test_every_consent_text_names_the_training_exception():
     cfg = load_bot_config(str(ROOT / "configs" / "bot.yaml"), env={})
     page = " ".join((ROOT / "web" / "index.html").read_text(encoding="utf-8").split())
     block = page[page.index('id="feedback"'):page.index('id="feedback-more"')]
-    english, hindi = block.split('<span class="hi" lang="hi">', 1)[0], block.split('lang="hi">')[-1]
+    consent = block[block.index("Rating saves"):]          # the paragraph after the buttons (they have Hindi too)
+    english, hindi = consent.split('<span class="hi" lang="hi">', 1)
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    short = {"bot button line": fmt.RATE_CONSENT, "page button line (English)": english[english.index("Rating"):]}
+    short = {"bot button line": fmt.RATE_CONSENT, "page button line (English)": english}
     long = {"bot /start": fmt.start_text(cfg, 24), "page 'Your data' note": page[page.index("Your data"):],
             "README Privacy": readme[readme.index("## Privacy"):readme.index("## Acknowledgements")]}
     for name, text in short.items():

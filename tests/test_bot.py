@@ -194,8 +194,10 @@ def test_start_and_help_explain_the_bot_and_privacy(tmp_path):
     start, help_ = telegram.texts("sendMessage")
     assert start == help_ and not api.requests
     assert "Telegram's servers" in start          # the user's decision: say it passes through Telegram
-    assert "24 hours" in start and "never written to disk" in start
+    assert "24 hours" in start and "The text is never written to disk" in start
     assert "doesn't log your text or your Telegram ID" in start
+    # The check log (M4): what is kept, for how long (deploy.sh CHECKS_KEEP), and that the text is not.
+    assert "record of each check for up to a year" in start and "can't be turned back into its text" in start
     assert "5 checks a minute and 200 a day" in start and "2000 characters" in start
 
 

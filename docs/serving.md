@@ -27,7 +27,7 @@ curl -X POST localhost:8000/verify -H "content-type: application/json" -d "{\"te
 cp .env.example .env                  # then set HF_TOKEN to a READ-ONLY token for the model bundle
 GIT_SHA=$(git rev-parse HEAD) docker compose up --build -d      # api + redis
 curl localhost:8000/health            # 503 "loading" until the models are in, then 200
-docker compose --profile m4 up -d     # also postgres (used from M4)
+docker compose --profile db up -d     # also postgres: the check log (M4, see below)
 python scripts/check_image.py verifact-api:local                 # size + no-secrets check
 python scripts/measure_container_start.py --out results/serving/docker_start.json
 ```
@@ -39,10 +39,39 @@ python scripts/measure_container_start.py --out results/serving/docker_start.jso
   - The image pins the bundle: `BUNDLE_REPO` / `BUNDLE_REVISION` build args → `VERIFACT_IMAGE_SET`. `VERIFACT_SET` is applied after it, so a deployment can still override a setting.
   - On start, only the files this config serves are downloaded (`loader.bundle_patterns`). With the verifier on ONNX fp32 and the re-ranker on PyTorch, that skips both int8 files and the ONNX re-ranker (about 1.1 GB). The PyTorch verifier still comes: on `backend: auto` it is the fallback.
   - Everything is cached in the `hf-cache` volume, so a restart does not download again.
-- **Secrets.** Compose passes `HF_TOKEN` (and the Postgres password) as secret *files* under `/run/secrets/`. They are not environment variables, so `docker inspect` can't show them; `huggingface_hub` reads the file through `HF_TOKEN_PATH`.
+- **Secrets.** Compose passes `HF_TOKEN` as a secret *file* under `/run/secrets/`, and Postgres' passwords come from files in `./secrets` (see *Database*). They are not environment variables, so `docker inspect` can't show them; `huggingface_hub` reads the file through `HF_TOKEN_PATH`.
   - Compose prefers a variable set in your shell over `.env`. If your shell has a (write) `HF_TOKEN` from `huggingface-cli login` work, run `env -u HF_TOKEN docker compose up` so the read-only token in `.env` is the one used.
 - **Runtime.** A non-root user (uid 10001), one uvicorn process (more workers would load every model again), and a health check on `/health` with a 20-minute start period for the first download. A server that can't load its models exits, and `restart: unless-stopped` starts it again.
 - **CI** (`.github/workflows/`): `ci.yml` runs ruff, the offline tests, and the image build on native amd64 and arm64 runners, with a smoke test and the no-secrets check. `image.yml` pushes `ghcr.io/<owner>/verifact-api:sha-<commit>` (amd64 + arm64) on main. Actions are pinned to commit SHAs; Dependabot proposes updates.
+
+### Database: the check log (M4, optional)
+The same Postgres as the server (image, user, settings, `pg_hba.conf`), behind the `db` profile. Without
+its secret files the API runs as before with `"database":"not_configured"` in `/health`. What it stores
+(no message text, no IP address): [`plans/m4.md`](plans/m4.md).
+```bash
+python - <<'PY'                       # three local secret files in ./secrets (gitignored); nothing printed
+import os, secrets
+os.makedirs("secrets/api", exist_ok=True)
+for name in ("postgres_password", "api/db_password", "api/checklog_hmac_key"):
+    path = os.path.join("secrets", name)
+    if not os.path.exists(path):
+        with open(path, "w") as f:
+            f.write(secrets.token_urlsafe(32))
+PY
+docker compose --profile db up -d postgres
+# Once, after the first start: the migrations, then the API role's password (read inside the container).
+for f in deploy/migrations/0*.sql; do
+  docker compose exec -T postgres psql -X -q -1 -v ON_ERROR_STOP=1 -U verifact -d verifact -f - < "$f"
+done
+printf '%s\n' '\set pw `cat /run/secrets/db_password`' "ALTER ROLE verifact_app WITH LOGIN PASSWORD :'pw';" |
+  docker compose exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U verifact -d verifact -f -
+docker compose --profile db up -d     # the API too; /health then says "database":"ok"
+docker compose exec postgres psql -U verifact -d verifact -c "SELECT channel, status, verdict FROM checks"
+```
+On the server `deploy.sh` does the migrations and the password on every deploy, keeping a ledger of
+applied files (`docs/operations.md`, "Database"); this loop has none, so run it once per new migration
+file. The laptop's database holds only your own test checks: anything from the server (backups, later
+feedback exports) belongs in the private folder outside the repo (`VERIFACT_PRIVATE_DIR`), never here.
 
 Load test (starts the server itself for each backend and cache mode):
 ```bash

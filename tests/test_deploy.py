@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy"
 COMPOSE = yaml.safe_load((DEPLOY / "docker-compose.yml").read_text(encoding="utf-8"))
 A, B, C = "a" * 40, "b" * 40, "c" * 40
+DB_PASSWORD = "s3cret-db-password-for-the-test"
 
 
 # ---- compose and Caddyfile -------------------------------------------------------------------------
@@ -111,16 +112,81 @@ def test_the_bot_is_off_by_default_and_locked_down():
     assert bot_cfg["heartbeat_path"].startswith("/tmp/")           # on the tmpfs: the rest is read-only
     assert bot_cfg["token_file"] == "/run/secrets/telegram_bot_token"
     assert bot_cfg["api_key_file"] == "/run/secrets/bot_api_key"
-    addresses = [s["networks"]["edge"]["ipv4_address"] for s in COMPOSE["services"].values()]
+    addresses = [net["ipv4_address"] for s in COMPOSE["services"].values() for net in s["networks"].values()]
     assert len(addresses) == len(set(addresses))
 
 
 def test_no_secret_values_in_the_deploy_files():
-    for path in DEPLOY.iterdir():
+    for path in (p for p in DEPLOY.rglob("*") if p.is_file()):
         text = path.read_text(encoding="utf-8")
         assert not re.search(r"hf_[A-Za-z0-9]{30,}", text), path
         assert not re.search(r"\b\d{6,}:[A-Za-z0-9_-]{30,}", text), path      # a Telegram bot token
         assert not re.search(r"^(HF_TOKEN|TELEGRAM_BOT_TOKEN|VERIFACT_BOT_API_KEY)=\S", text, re.M), path
+
+
+def test_postgres_is_off_by_default_private_and_locked_down():
+    pg = COMPOSE["services"]["postgres"]
+    assert pg["profiles"] == ["db"]                       # only with db in COMPOSE_PROFILES
+    assert "ports" not in pg and list(pg["networks"]) == ["data"]
+    assert pg["user"] == "70:70" and pg["read_only"] is True
+    assert pg["cap_drop"] == ["ALL"] and pg["security_opt"] == ["no-new-privileges:true"]
+    assert pg["mem_limit"] == "128m" and pg["restart"] == "unless-stopped"
+    assert sorted(pg["tmpfs"]) == ["/tmp:size=8m", "/var/run/postgresql:size=1m"]
+    # Since Postgres 18 the data lives in /var/lib/postgresql/<major>/docker: mount the parent.
+    assert "pg-data:/var/lib/postgresql" in pg["volumes"]
+    assert "./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro" in pg["volumes"]
+    settings = dict(item.split("=", 1) for item in pg["command"][1:] if item != "-c")
+    assert settings["hba_file"] == "/etc/postgresql/pg_hba.conf"
+    assert settings["log_min_error_statement"] == "panic"           # failing statements' text is never logged
+    assert "idle_in_transaction_session_timeout" in settings
+    assert pg["environment"]["POSTGRES_PASSWORD_FILE"] == "/run/secrets/postgres_password"
+    assert sorted(pg["secrets"]) == ["db_password", "postgres_password"]
+    assert COMPOSE["secrets"]["postgres_password"] == {"file": "${VERIFACT_SECRETS_DIR:-/opt/verifact/secrets}/postgres_password"}
+    assert COMPOSE["secrets"]["db_password"] == {"file": "${VERIFACT_SECRETS_DIR:-/opt/verifact/secrets}/api/db_password"}
+
+
+def test_only_the_api_and_postgres_share_the_internal_data_network():
+    data = COMPOSE["networks"]["data"]
+    assert data["internal"] is True
+    members = {name for name, service in COMPOSE["services"].items() if "data" in service["networks"]}
+    assert members == {"api", "postgres"}
+
+
+def test_the_api_never_waits_for_postgres_and_gets_its_secrets_as_a_directory():
+    api = COMPOSE["services"]["api"]
+    assert set(api["depends_on"]) == {"redis"}            # a database problem can't stop the API starting
+    assert "secrets" not in api or "db_password" not in api["secrets"]
+    serving = yaml.safe_load((ROOT / "configs" / "serving.yaml").read_text(encoding="utf-8"))
+    mount = f"${{VERIFACT_SECRETS_DIR:-/opt/verifact/secrets}}/api:{serving['store']['secrets_dir']}:ro"
+    assert mount in api["volumes"]
+    # The secret files are owned by the API's uid and group: pinned in the Dockerfile, compose and deploy.sh.
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "groupadd --gid 10001 verifact" in dockerfile and "--uid 10001 --gid 10001" in dockerfile
+    assert api["user"] == "10001:10001"
+    script = (DEPLOY / "deploy.sh").read_text(encoding="utf-8")
+    assert 'API_UID="${VERIFACT_API_UID:-10001}"' in script and 'API_GID="${VERIFACT_API_GID:-10001}"' in script
+    assert 'PG_UID="${VERIFACT_PG_UID:-70}"' in script and COMPOSE["services"]["postgres"]["user"] == "70:70"
+
+
+def test_pg_hba_lets_in_only_the_owner_on_the_socket_and_the_api_from_the_data_network():
+    rules = [line.split() for line in (DEPLOY / "postgres" / "pg_hba.conf").read_text(encoding="utf-8").splitlines()
+             if line.strip() and not line.startswith("#")]
+    subnet = COMPOSE["networks"]["data"]["ipam"]["config"][0]["subnet"]
+    assert rules[0] == ["local", "all", "verifact", "trust"]
+    assert rules[1] == ["host", "verifact", "verifact_app", subnet, "scram-sha-256"]
+    assert all(rule[-1] == "reject" for rule in rules[2:]) and len(rules) == 5
+    import ipaddress
+    api_ip = COMPOSE["services"]["api"]["networks"]["data"]["ipv4_address"]
+    assert ipaddress.ip_address(api_ip) in ipaddress.ip_network(subnet)
+
+
+def test_the_nightly_timer_survives_a_vm_that_was_off():
+    timer = (DEPLOY / "systemd" / "verifact-nightly.timer").read_text(encoding="utf-8")
+    service = (DEPLOY / "systemd" / "verifact-nightly.service").read_text(encoding="utf-8")
+    assert "Persistent=true" in timer and "OnCalendar=*-*-* 02:30:00 Asia/Kolkata" in timer
+    assert "RandomizedDelaySec=15min" in timer
+    assert "User=deploy" in service and "ExecStart=/opt/verifact/deploy.sh nightly" in service
+    assert "NoNewPrivileges=yes" in service and "UMask=0077" in service
 
 
 # ---- deploy.sh --------------------------------------------------------------------------------------
@@ -134,9 +200,23 @@ if [[ "$args" == *" compose "* ]]; then
   case "$args" in
     *" ps -q api "*) echo cid ;;
     *" ps -q bot "*) [[ -f "$FAKE/bot_running" ]] && echo botcid ;;
+    *" ps -q postgres "*) [[ -f "$FAKE/pg_running" ]] && echo pgcid ;;
     *" config --services "*)       # compose reads COMPOSE_PROFILES from .env
       printf 'caddy\napi\nredis\n'
-      grep -q '^COMPOSE_PROFILES=bot' "$VERIFACT_HOME/.env" && echo bot ;;
+      grep -Eq '^COMPOSE_PROFILES=.*\bbot\b' "$VERIFACT_HOME/.env" && echo bot
+      grep -Eq '^COMPOSE_PROFILES=.*\bdb\b' "$VERIFACT_HOME/.env" && echo postgres ;;
+    *" up -d postgres "*) [[ -f "$FAKE/pg_up_fails" ]] && exit 1; touch "$FAKE/pg_running" ;;
+    *" exec -T postgres psql "*)   # records what psql was given; "applies" a migration's ledger row
+      echo "psql $*" >>"$FAKE/psql_calls"
+      input=""; [[ "$args" == *" -f - "* ]] && input="$(cat)"
+      printf '%s\n' "$input" >>"$FAKE/psql_input"
+      [[ -f "$FAKE/psql_fails" ]] && exit 1
+      [[ -f "$FAKE/migration_fails" && "$input" == *"INSERT INTO schema_migrations"* ]] && exit 1
+      sed -nE "s/^INSERT INTO schema_migrations .* VALUES \(([0-9]+), '[^']*', '([0-9a-f]+)'\);$/\1 \2/p" \
+        <<<"$input" >>"$FAKE/applied"
+      [[ "$args" == *"SELECT version"* ]] && cat "$FAKE/applied" 2>/dev/null ;;
+    *" exec -T postgres pg_dump "*) [[ -f "$FAKE/dump_fails" ]] && exit 1; echo "PGDMP fake dump" ;;
+    *" exec -T postgres pg_restore "*) cat >/dev/null; [[ -f "$FAKE/dump_bad" ]] && exit 1 ;;
     *" pull "*) [[ " $(cat "$FAKE/missing_images" 2>/dev/null) " == *" $IMAGE_TAG "* ]] && exit 1 ;;
     *" up -d bot "*)               # bot_up_fails: a compose-level error, like the 2026-12-07 incident
       [[ " $(cat "$FAKE/bot_up_fails" 2>/dev/null) " == *" $IMAGE_TAG "* ]] && exit 1
@@ -148,7 +228,15 @@ fi
 if [[ "$1 $2" == "image inspect" ]]; then   # present_images: already on the host, so not pulled
   [[ " $(cat "$FAKE/present_images" 2>/dev/null) " == *" ${3##*:} "* ]]; exit
 fi
-if [[ "$1" == rm ]]; then rm -f "$FAKE/bot_running"; exit 0; fi
+if [[ "$1" == rm ]]; then
+  [[ "$*" == *botcid* ]] && rm -f "$FAKE/bot_running"
+  [[ "$*" == *pgcid* ]] && rm -f "$FAKE/pg_running"
+  exit 0
+fi
+if [[ "$1" == inspect && "$*" == *pgcid* ]]; then
+  if [[ "$*" == *RestartCount* ]]; then echo 0; elif [[ -f "$FAKE/pg_unhealthy" ]]; then echo starting; else echo healthy; fi
+  exit 0
+fi
 if [[ "$1" == inspect ]]; then
   tag="$(cat "$FAKE/running" 2>/dev/null)"
   prefix=""; [[ "$*" == *botcid* ]] && { prefix="bot_"; tag="$(cat "$FAKE/bot_running" 2>/dev/null)"; }
@@ -158,8 +246,9 @@ if [[ "$1" == inspect ]]; then
     echo starting                  # a crash-looping container never reports healthy either
   else echo healthy; fi
 fi
-if [[ "$1" == ps ]]; then          # docker ps -aq --filter ...service=bot: the bot's container, if any
-  [[ -f "$FAKE/bot_running" ]] && echo botcid
+if [[ "$1" == ps ]]; then          # docker ps -aq --filter ...service=<name>: that service's container
+  [[ "$*" == *service=bot* && -f "$FAKE/bot_running" ]] && echo botcid
+  [[ "$*" == *service=postgres* && -f "$FAKE/pg_running" ]] && echo pgcid
 fi
 exit 0
 """
@@ -203,8 +292,10 @@ def server(tmp_path):
         for name, value in settings.items():
             (fake / name).write_text(value, encoding="utf-8")
         env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE": str(fake), "VERIFACT_HOME": str(home),
-               "HEALTH_TIMEOUT": "2", "BOT_HEALTH_TIMEOUT": "2", "HEALTH_INTERVAL": "1",
-               "VERIFACT_BOT_UID": str(os.getuid())}     # the secret files' owner: this user, in tests
+               "HEALTH_TIMEOUT": "2", "BOT_HEALTH_TIMEOUT": "2", "DB_HEALTH_TIMEOUT": "2", "HEALTH_INTERVAL": "1",
+               # the secret files' owners: this user, in tests
+               "VERIFACT_BOT_UID": str(os.getuid()), "VERIFACT_PG_UID": str(os.getuid()),
+               "VERIFACT_API_UID": str(os.getuid()), "VERIFACT_API_GID": str(os.getgid())}
         if ssh is not None:        # as the CI key runs it: command="/opt/verifact/deploy.sh --ci"
             env["SSH_ORIGINAL_COMMAND"] = ssh
             command = ("--ci",)
@@ -238,7 +329,37 @@ def server(tmp_path):
                 path.write_text("" if name == empty else "fake-value", encoding="utf-8")
                 path.chmod(mode)
 
+    def db_secrets(skip: str = "", modes: dict | None = None, folder_mode: int = 0o711) -> None:
+        """The database's three files, as docs/deploy.md step 12 makes them (owned by this user in tests)."""
+        folder = home / "secrets"
+        folder.mkdir(mode=0o700, exist_ok=True)
+        (folder / "api").mkdir(exist_ok=True)
+        (folder / "api").chmod(0o700)
+        wanted = {"postgres_password": 0o400, "api/db_password": 0o440, "api/checklog_hmac_key": 0o400}
+        wanted.update(modes or {})
+        for name, mode in wanted.items():
+            path = folder / name
+            if path.exists():
+                path.chmod(0o600)
+                path.unlink()
+            if name != skip:
+                path.write_text(DB_PASSWORD if name == "api/db_password" else "fake-value", encoding="utf-8")
+                path.chmod(mode)
+        (folder / "api").chmod(folder_mode)
+
+    def migrations(*extra: tuple[str, str]) -> None:
+        """The real migrations in the checked-out repo (the fake git doesn't check anything out)."""
+        target = home / "repo" / "deploy" / "migrations"
+        shutil.rmtree(target, ignore_errors=True)
+        shutil.copytree(DEPLOY / "migrations", target)
+        for name, text in extra:
+            (target / name).write_text(text, encoding="utf-8")
+
+    def read(name: str) -> str:
+        return (fake / name).read_text(encoding="utf-8") if (fake / name).exists() else ""
+
     run.state, run.calls, run.fake, run.env_file, run.secrets = state, calls, fake, env_file, secrets
+    run.db_secrets, run.migrations, run.read, run.home = db_secrets, migrations, read, home
     return run
 
 
@@ -289,7 +410,7 @@ def test_first_deploy_failure_has_nothing_to_roll_back_to(server):
 @needs_bash
 @pytest.mark.parametrize("command", [f"deploy {A}; rm -rf /", "deploy main", f"deploy {A[:12]}",
                                      "shell", f"deploy {A} extra", "rollback", "", "flush-cache", "stop-api",
-                                     "reload"])
+                                     "reload", "backup", "nightly"])
 def test_the_ci_key_can_only_deploy_roll_back_or_look(server, command):
     result = server(ssh=command)
     assert result.returncode == 1
@@ -435,7 +556,7 @@ def test_turning_the_bot_on_and_off_with_reload(server):
     assert "up -d bot" in server.calls() and (server.fake / "bot_running").exists()
     server.env_file("")                                  # profile removed: compose would leave it running
     result = server("reload")
-    assert result.returncode == 0 and "removing the bot's container (the bot is not enabled)" in result.stderr
+    assert result.returncode == 0 and "removing the bot container (the bot is not enabled)" in result.stderr
     assert "docker rm -f botcid" in server.calls()
 
 
@@ -447,3 +568,228 @@ def test_secrets_left_in_env_are_flagged(server):
     assert result.returncode == 0
     assert "TELEGRAM_BOT_TOKEN is still set in .env but no longer used" in result.stderr
     assert "old" not in result.stderr.replace("no longer", "")
+
+
+# ---- the database (M4) ---------------------------------------------------------------------------------
+
+DB_ENV = "COMPOSE_PROFILES=db\n"
+
+
+def migration_sha(name: str) -> str:
+    import hashlib
+    return hashlib.sha256((DEPLOY / "migrations" / name).read_bytes()).hexdigest()
+
+
+@needs_bash
+def test_without_the_db_profile_postgres_is_left_alone(server):
+    result = server("deploy", A)
+    assert result.returncode == 0
+    calls = server.calls()
+    assert "up -d postgres" not in calls and "exec -T postgres" not in calls
+    assert "warning: database" not in result.stderr
+    assert "db:       not enabled" in server("status").stdout
+
+
+@needs_bash
+def test_postgres_starts_alone_then_migrations_and_password_then_the_core(server):
+    server.env_file(DB_ENV)
+    server.db_secrets()
+    server.migrations()
+    result = server("deploy", A)
+    assert result.returncode == 0, result.stderr
+    calls = server.calls()
+    up_db, first_psql, core = order(calls, "up -d postgres", "exec -T postgres psql", "up -d --remove-orphans redis api caddy")
+    assert up_db < first_psql < core
+    assert "postgres" not in calls[core:].splitlines()[0]          # never part of the core's `up`
+    psql = server.read("psql_input")
+    sha = migration_sha("0001_check_log.sql")
+    assert "CREATE TABLE checks" in psql
+    assert f"INSERT INTO schema_migrations (version, name, sha256) VALUES (1, '0001_check_log.sql', '{sha}');" in psql
+    assert psql.index("CREATE TABLE checks") < psql.index("ALTER ROLE verifact_app WITH LOGIN PASSWORD :'pw'")
+    assert " -1 -f -\n" in server.read("psql_calls")             # each migration in one transaction
+    assert "applying migration 0001_check_log.sql" in result.stderr
+    # The password is read inside the container: never in an argument, the input, a log or the output.
+    for text in (calls, psql, server.read("psql_calls"), result.stderr, result.stdout):
+        assert DB_PASSWORD not in text
+    assert "db:       healthy" in server("status").stdout
+
+
+@needs_bash
+def test_applied_migrations_are_not_run_again_and_a_changed_one_is_refused(server):
+    server.env_file(DB_ENV)
+    server.db_secrets()
+    server.migrations()
+    assert server("deploy", A).returncode == 0
+    result = server("deploy", B)
+    assert result.returncode == 0 and "applying migration" not in result.stderr
+    (server.fake / "applied").write_text("1 " + "0" * 64 + "\n", encoding="utf-8")   # someone edited 0001
+    result = server("deploy", C)
+    assert result.returncode == 0                                                     # the API still deploys
+    assert "0001_check_log.sql was changed after it was applied" in result.stderr
+    assert "warning: database: migrations failed" in result.stderr and server.state("current") == C
+    assert "running, but the last deploy said: migrations failed" in server("status").stdout
+
+
+@needs_bash
+@pytest.mark.parametrize("setup, message", [
+    ({"pg_up_fails": "x"}, "postgres could not be started"),
+    ({"pg_unhealthy": "x"}, "postgres is not healthy"),
+    ({"migration_fails": "x"}, "migrations failed"),
+    ({"secrets": {"skip": "api/checklog_hmac_key"}}, "checklog_hmac_key is missing"),
+    ({"secrets": {"modes": {"api/db_password": 0o444}}}, "db_password must be uid"),
+    ({"secrets": {"modes": {"postgres_password": 0o644}}}, "postgres_password must be uid"),
+    ({"secrets": {"folder_mode": 0o700}}, "api must have mode 711"),
+])
+def test_a_database_problem_never_fails_or_rolls_back_a_deploy(server, setup, message):
+    assert server("deploy", A).returncode == 0                      # running, without the database
+    server.env_file(DB_ENV)
+    server.db_secrets(**setup.pop("secrets", {}))
+    server.migrations()
+    result = server("deploy", B, **setup)
+    assert result.returncode == 0, result.stderr                    # question 2: exit 0 with a warning
+    assert "warning: database: " in result.stderr and message in result.stderr
+    assert "The API runs without the check log" in result.stderr and "rolling back" not in result.stderr
+    assert server.state("current") == B and (server.fake / "running").read_text().strip() == f"sha-{B[:12]}"
+    assert "deployed, but the database:" in result.stderr
+    assert "db:       " in server("status").stdout and "db:       healthy" not in server("status").stdout
+
+
+@needs_bash
+def test_reload_sets_the_password_again_for_a_rotation(server):
+    server.env_file(DB_ENV)
+    server.db_secrets()
+    server.migrations()
+    assert server("deploy", A).returncode == 0
+    assert server("reload").returncode == 0
+    assert server.read("psql_input").count("ALTER ROLE verifact_app WITH LOGIN PASSWORD") == 2
+
+
+@needs_bash
+def test_turning_the_database_off_removes_its_container_but_not_its_data(server):
+    server.env_file(DB_ENV)
+    server.db_secrets()
+    assert server("deploy", A).returncode == 0
+    server.env_file("")
+    result = server("reload")
+    assert result.returncode == 0 and "removing the postgres container" in result.stderr
+    assert "docker rm -f pgcid" in server.calls() and " volume " not in server.calls()
+
+
+# ---- backups ------------------------------------------------------------------------------------------
+
+@needs_bash
+def test_backup_writes_a_checked_private_dump(server):
+    server.env_file(DB_ENV)
+    server.db_secrets()
+    assert server("deploy", A).returncode == 0
+    result = server("backup")
+    assert result.returncode == 0, result.stderr
+    backups = server.home / "backups"
+    (dump,) = backups.glob("verifact-*.dump")
+    assert dump.read_text() == "PGDMP fake dump\n"
+    assert oct(backups.stat().st_mode & 0o777) == "0o700" and oct(dump.stat().st_mode & 0o777) == "0o600"
+    assert "pg_restore --list" in server.calls() and not list(backups.glob(".*partial"))
+
+
+@needs_bash
+@pytest.mark.parametrize("fault", ["dump_fails", "dump_bad"])
+def test_a_failed_or_unreadable_dump_leaves_no_backup_behind(server, fault):
+    server.env_file(DB_ENV)
+    server.db_secrets()
+    assert server("deploy", A).returncode == 0
+    result = server("backup", **{fault: "x"})
+    assert result.returncode == 1 and "no new backup" in result.stderr
+    assert not list((server.home / "backups").iterdir())
+
+
+@needs_bash
+def test_old_backups_go_but_the_newest_three_always_stay(server):
+    server.env_file(DB_ENV)
+    server.db_secrets()
+    assert server("deploy", A).returncode == 0
+    backups = server.home / "backups"
+    backups.mkdir(mode=0o700)
+    now = __import__("time").time()
+    ages = {"verifact-old1.dump": 30, "verifact-old2.dump": 20, "verifact-old3.dump": 10, "verifact-new.dump": 2}
+    for name, days in ages.items():
+        (backups / name).write_text("x")
+        os.utime(backups / name, (now - days * 86400, now - days * 86400))
+    assert server("backup").returncode == 0
+    left = sorted(p.name for p in backups.glob("verifact-*.dump"))
+    # newest three: today's, new (2 days), old3 (10 days, kept because it is among the three); the rest go
+    assert len(left) == 3 and "verifact-new.dump" in left and "verifact-old3.dump" in left
+    assert "verifact-old1.dump" not in left and "verifact-old2.dump" not in left
+
+
+@needs_bash
+def test_a_vm_that_was_off_keeps_its_last_backups(server):
+    server.env_file(DB_ENV)
+    server.db_secrets()
+    assert server("deploy", A).returncode == 0
+    backups = server.home / "backups"
+    backups.mkdir(mode=0o700)
+    now = __import__("time").time()
+    for name, days in {"verifact-a.dump": 12, "verifact-b.dump": 11}.items():
+        (backups / name).write_text("x")
+        os.utime(backups / name, (now - days * 86400, now - days * 86400))
+    assert server("backup").returncode == 0
+    assert len(list(backups.glob("verifact-*.dump"))) == 3          # older than 7 days, but among the newest 3
+
+
+@needs_bash
+def test_nightly_runs_retention_before_the_backup(server):
+    server.env_file(DB_ENV)
+    server.db_secrets()
+    assert server("deploy", A).returncode == 0
+    result = server("nightly")
+    assert result.returncode == 0, result.stderr
+    psql = server.read("psql_input")
+    assert "DELETE FROM checks WHERE created_at < now() - interval '1 year';" in psql
+    assert psql.index("DELETE FROM check_claims") < psql.index("DELETE FROM checks")
+    calls = server.calls()
+    assert calls.rindex("psql") < calls.index("pg_dump")
+    assert len(list((server.home / "backups").glob("verifact-*.dump"))) == 1
+
+
+@needs_bash
+def test_no_backup_without_a_running_database(server):
+    assert server("deploy", A).returncode == 0
+    result = server("backup")
+    assert result.returncode == 1 and "the database is not enabled" in result.stderr
+
+
+def test_the_laptop_runs_the_same_postgres_as_the_server():
+    laptop = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    local, server = laptop["services"]["postgres"], COMPOSE["services"]["postgres"]
+    for key in ("image", "user", "command", "environment", "healthcheck", "read_only", "tmpfs", "cap_drop",
+                "mem_limit"):
+        assert local[key] == server[key], key
+    assert local["profiles"] == ["db"] and "pg-data:/var/lib/postgresql" in local["volumes"]
+    assert laptop["networks"]["data"] == COMPOSE["networks"]["data"]     # pg_hba.conf names this subnet
+    assert "./secrets/api:/run/verifact-secrets:ro" in laptop["services"]["api"]["volumes"]
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+@pytest.mark.parametrize("path", ["secrets/postgres_password", "secrets/api/db_password", "backups/verifact-x.dump",
+                                  "verifact-20261207.dump"])
+def test_local_secrets_and_stray_dumps_are_never_committed(path):
+    # Asks git itself: a pattern with a trailing comment, for example, silently matches nothing.
+    result = subprocess.run(["git", "-c", "safe.directory=*", "check-ignore", "-q", path], cwd=ROOT)
+    assert result.returncode == 0, f"{path} is not ignored by git"
+
+
+def test_copies_of_server_data_go_to_the_private_folder_outside_the_repo():
+    """Backups (and, later, feedback exports) hold other people's data. Coding tools read the repo folder, so
+    every documented copy from the server lands in VERIFACT_PRIVATE_DIR, guarded against being in a repo."""
+    copies = []
+    for doc in (ROOT / "docs").rglob("*.md"):
+        text = doc.read_text(encoding="utf-8")
+        if doc.parent.name != "plans":                 # the plan names it only to rule it out
+            assert "data/feedback" not in text, doc
+        copies += [(doc, line) for line in text.splitlines() if line.lstrip().startswith("scp verifact-vm:")]
+    assert copies, "the weekly backup copy is documented"
+    ops = (ROOT / "docs" / "operations.md").read_text(encoding="utf-8")
+    assert '$dest = Join-Path $env:VERIFACT_PRIVATE_DIR "backups"' in ops
+    assert "git -C $dest rev-parse --show-toplevel" in ops          # refuses a folder inside a git repo
+    for doc, line in copies:
+        assert "$dest" in line, f"{doc.name}: {line.strip()}"

@@ -41,7 +41,10 @@ LABEL org.opencontainers.image.title="verifact-api" \
       org.opencontainers.image.source="https://github.com/the-rogue-developer/verifact" \
       org.opencontainers.image.revision="${GIT_SHA}"
 
-RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin verifact \
+# uid AND gid 10001, both fixed: on the server the check log's db_password file is owned by group 10001
+# (mode 440), so the API reads it through its group (docs/deploy.md, step 12).
+RUN groupadd --gid 10001 verifact \
+ && useradd --create-home --uid 10001 --gid 10001 --shell /usr/sbin/nologin verifact \
  && mkdir -p /data/hf && chown verifact:verifact /data/hf
 COPY --from=build /opt/venv /opt/venv
 WORKDIR /app

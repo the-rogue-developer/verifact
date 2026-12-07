@@ -74,7 +74,12 @@ class Handler(BaseHTTPRequestHandler):
         return self.answer(200, {"ok": True, "result": {"message_id": 500 + len(STATE["calls"])}})
 
 
-for port in (8000, 8081):
-    threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever, daemon=True).start()
-print("stub ready", flush=True)
-threading.Event().wait()
+def serve(ports) -> None:
+    for port in ports:
+        threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever, daemon=True).start()
+
+
+if __name__ == "__main__":
+    serve((8000, 8081))         # tests/docker/api_stub.py imports this module and serves only 8081
+    print("stub ready", flush=True)
+    threading.Event().wait()

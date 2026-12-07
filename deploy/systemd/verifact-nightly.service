@@ -1,0 +1,26 @@
+# The nightly database job (M4): check-log retention, then a backup (deploy.sh nightly).
+# Installed by docs/deploy.md step 12:
+#   sudo install -m 644 /opt/verifact/repo/deploy/systemd/verifact-nightly.* /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now verifact-nightly.timer
+# Logs: journalctl -u verifact-nightly    Next run: systemctl list-timers verifact-nightly.timer
+[Unit]
+Description=VeriFact nightly database job (retention, then backup)
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+User=deploy
+Group=deploy
+ExecStart=/opt/verifact/deploy.sh nightly
+# Sandboxing: the job needs only /opt/verifact (backups, state) and the Docker socket.
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes

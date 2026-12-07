@@ -82,6 +82,11 @@ def test_the_privacy_note_matches_the_server():
     serving = load_config(ROOT / "configs" / "serving.yaml")
     assert serving["cache"]["ttl_s"] == 24 * 3600
     assert "up to 24 hours" in HTML and "not written to any log" in HTML and "IP address" in HTML
+    # The check log (M4): kept for a year (deploy.sh's retention), no text, no IP address.
+    assert 'CHECKS_KEEP="${CHECKS_KEEP:-1 year}"' in (ROOT / "deploy" / "deploy.sh").read_text(encoding="utf-8")
+    text = " ".join(HTML.split())
+    assert "record of each check for up to a year" in text and "can't be turned back into its text" in text
+    assert "That record holds no IP address" in text
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js (GitHub runners have it)")

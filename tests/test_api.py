@@ -157,7 +157,8 @@ def test_health_is_503_while_loading_then_ok_and_version_reports_models(config):
         assert app.state.ready.wait(5)
         health = client.get("/health")
         assert health.status_code == 200 and health.json() == {"status": "ok", "cache": "memory",
-                                                                "cache_reachable": True, "error": None}
+                                                                "cache_reachable": True, "error": None,
+                                                                "database": "not_configured", "database_dropped": 0}
         version = client.get("/version").json()
         assert version["git_sha"] == "abc123" and version["model"]["verifier_sha256"] == "d04da90d"
 
@@ -344,3 +345,75 @@ def test_image_settings_apply_first_and_deployment_settings_override_them(config
     bad = {"VERIFACT_IMAGE_SET": "serving.bundle.repo_id=someone/m;serving.bundle.revision=main"}
     with pytest.raises(ServingConfigError, match="commit hash"):
         make_client(config(), env=bad)
+
+
+# ---- the check log (M4) ------------------------------------------------------------------------------
+
+def checklog_app(config, tmp_path, db, env=None, **changes):
+    from tests.test_store import write_secrets
+    write_secrets(tmp_path / "secrets", key="test-hmac-key")
+    path = config(store={"secrets_dir": str(tmp_path / "secrets"), "backoff_s": 30}, **changes)
+    pipeline = FakePipeline()
+    app = create_app(path, loader=lambda cfg: Loaded(pipeline, dict(INFO)), env=env or {"GIT_SHA": "abc123"},
+                     store_connect=db.connect)
+    return app
+
+
+def written_checks(db) -> list[dict]:
+    from verifact.store.checklog import CHECK_COLUMNS, INSERT_CHECK
+    return [dict(zip(CHECK_COLUMNS, params)) for statements in db.committed
+            for sql, params in statements if sql == INSERT_CHECK]
+
+
+def test_every_answer_after_the_rate_limit_is_logged_without_text(config, tmp_path):
+    from tests.test_store import FakeDB, wait_for
+    from verifact.store.checklog import INSERT_CLAIM, message_hmac
+    db, key = FakeDB(), "bot-key-for-the-test"
+    path_changes = {"api": {"rate_limits": {"enabled": True, "anonymous": ["3/minute"], "api_key": ["9/minute"]}}}
+    app = checklog_app(config, tmp_path, db, env={"GIT_SHA": "abc123", "VERIFACT_API_KEY_HASHES": f"bot={hash_key(key)}"},
+                       **path_changes)
+    client = start(app)
+    first = client.post("/verify", json={"text": SECRET_TEXT}, headers={"X-VeriFact-Client": "web"})
+    client.post("/verify", json={"text": SECRET_TEXT}, headers={"X-VeriFact-Client": "web"})         # cache hit
+    client.post("/verify", json={"text": "🙂🙂"})                                                       # 422
+    assert client.post("/verify", json={"text": SECRET_TEXT}).status_code == 429                       # not logged
+    client.post("/verify", json={"text": SECRET_TEXT}, headers={"X-API-Key": key})                     # the bot
+    assert wait_for(lambda: len(written_checks(db)) == 4)
+    rows = written_checks(db)
+    assert [(r["channel"], r["status"], r["cache_hit"]) for r in rows] == [
+        ("web", 200, False), ("web", 200, True), ("api", 422, None), ("bot", 200, True)]
+    assert rows[0]["request_id"].hex == first.json()["request_id"]
+    assert rows[0]["message_hmac"] == message_hmac(b"test-hmac-key", SECRET_TEXT)
+    assert (rows[0]["verdict"], rows[0]["language"], rows[0]["n_claims"], rows[0]["git_sha"]) == ("FALSE", "en", 1, "abc123")
+    assert rows[0]["verifier_sha256"] == INFO["verifier_sha256"] and rows[0]["hmac_key_id"] == 1
+    claims = [params for statements in db.committed for sql, params in statements if sql == INSERT_CLAIM]
+    assert claims[0][2:] == ("REFUTES", 0.97, "p1", ["p1"])
+    everything = repr(db.committed)
+    assert SECRET_TEXT not in everything and "Zorblax" not in everything and "testclient" not in everything
+    health = client.get("/health").json()
+    assert health["database"] == "ok" and health["database_dropped"] == 0
+    client.__exit__(None, None, None)
+
+
+def test_a_down_or_slow_database_never_delays_verify_or_fails_health(config, tmp_path):
+    from tests.test_store import FakeDB, wait_for
+    db = FakeDB(fail=True)
+    app = checklog_app(config, tmp_path, db)
+    client = start(app)
+    assert wait_for(lambda: app.state.check_log.writer.state == "down")
+    began = time.perf_counter()
+    response = client.post("/verify", json={"text": SECRET_TEXT})
+    assert response.status_code == 200 and time.perf_counter() - began < 1.0
+    assert wait_for(lambda: app.state.check_log.writer.dropped_total == 1)
+    health = client.get("/health")
+    assert health.status_code == 200 and health.json()["database"] == "down"
+    assert health.json()["database_dropped"] == 1
+    client.__exit__(None, None, None)
+
+    slow = FakeDB(delay=2.0)                       # every statement takes 2 s (the role's statement_timeout)
+    app = checklog_app(config, tmp_path, slow)
+    client = start(app)
+    began = time.perf_counter()
+    assert [client.post("/verify", json={"text": f"{SECRET_TEXT} {i}"}).status_code for i in range(3)] == [200] * 3
+    assert time.perf_counter() - began < 1.5
+    client.__exit__(None, None, None)

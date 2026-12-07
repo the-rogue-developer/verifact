@@ -22,3 +22,4 @@ uvicorn[standard]==0.54.0
 pydantic==2.14.4
 redis==8.2.0
 limits==5.8.0
+psycopg[binary]==3.3.9         # the check log (M4); the binary wheel bundles libpq

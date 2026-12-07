@@ -431,6 +431,154 @@ Nothing here prints a secret: the values go from `.env` to the files inside Pyth
 only owners, modes, sizes and a count. The API key's hash is already in `VERIFACT_API_KEY_HASHES` and
 stays; the API doesn't restart for this `reload` unless something else in `.env` changed.
 
+### 12. Database: the check log (optional, M4)
+The database is off until you turn it on, and the site never depends on it: if Postgres is missing,
+down or misconfigured, the API answers as before and only the check log stops. It records one row per
+check: time, channel (web / bot / api), HTTP status, verdict, language, each claim's label, confidence
+and evidence passage IDs, and an **HMAC** of the message (a keyed fingerprint: it shows repeats of the
+same message, but can't be turned back into the text, or confirmed by guessing, without the key). Never
+the message or claim text, an IP address or a Telegram ID. Design and reasons:
+[`plans/m4.md`](plans/m4.md); day-to-day: [`operations.md`](operations.md#database).
+
+**Do these in order.** Each one assumes the previous one is done.
+
+1. **The PR that added the database is merged and deployed** (*Deploy* green). Install its `deploy.sh`
+   (it starts Postgres, runs the migrations and makes backups; older copies don't):
+   ```bash
+   cd /
+   sudo install -o deploy -g deploy -m 750 /opt/verifact/repo/deploy/deploy.sh /opt/verifact/deploy.sh
+   ```
+2. **No host user may own the containers' user IDs.** The secret files belong to uid 70 (Postgres) and
+   uid/gid 10001 (the API and the bot); a host account with one of those IDs could read them.
+   ```bash
+   getent passwd 70    || echo "ok: no host user has uid 70"
+   getent passwd 10001 || echo "ok: no host user has uid 10001"
+   getent group 10001  || echo "ok: no host group has gid 10001"     # all three must print their ok line
+   ```
+3. **The three secret files are made on the server and never shown.** Each is 256 random bits, written
+   straight into its file with its owner and mode; the script prints only the paths.
+
+   | File | Owner, mode | Read by |
+   |---|---|---|
+   | `secrets/postgres_password` | uid 70, 400 | Postgres only (its owner role, when the database is first created) |
+   | `secrets/api/` (folder) | `deploy`, 711 | the API can open the files by name but not list the folder |
+   | `secrets/api/db_password` | uid 70, gid 10001, 440 | Postgres (`deploy.sh` sets the API role's password from it) and the API (its group) |
+   | `secrets/api/checklog_hmac_key` | uid 10001, 400 | the API only |
+   ```bash
+   sudo python3 - <<'PY'
+   import os, secrets
+   home = "/opt/verifact"
+   deploy = os.stat(home + "/.env")                      # the deploy user, who owns .env
+   folder, api = home + "/secrets", home + "/secrets/api"
+   for path, mode in ((folder, 0o700), (api, 0o711)):
+       os.makedirs(path, exist_ok=True)
+       os.chown(path, deploy.st_uid, deploy.st_gid)
+       os.chmod(path, mode)
+   files = [(folder + "/postgres_password", 70, 70, 0o400),
+            (api + "/db_password", 70, 10001, 0o440),
+            (api + "/checklog_hmac_key", 10001, 10001, 0o400)]
+   for path, uid, gid, mode in files:
+       if os.path.exists(path):
+           raise SystemExit(path + " already exists: nothing changed after it")
+       fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o400)
+       with os.fdopen(fd, "w") as f:
+           f.write(secrets.token_urlsafe(32))
+       os.chown(path + ".new", uid, gid)
+       os.chmod(path + ".new", mode)
+       os.replace(path + ".new", path)                   # never a half-written file
+       print("written:", path)
+   PY
+   sudo ls -ln /opt/verifact/secrets /opt/verifact/secrets/api
+   # postgres_password 70 70 -r--------; api/ drwx--x--x; db_password 70 10001 -r--r-----;
+   # checklog_hmac_key 10001 10001 -r--------; every size 43
+   ```
+4. **Name the bot's API key** (only if step 11 is done). The check log records the bot's checks as
+   channel `bot` when its key's hash is written `bot=<hash>` in `VERIFACT_API_KEY_HASHES`. This finds
+   the bot's hash by hashing its key file, without printing either:
+   ```bash
+   sudo python3 - <<'PY'
+   import hashlib, os
+   env_path = "/opt/verifact/.env"
+   digest = hashlib.sha256(open("/opt/verifact/secrets/bot_api_key").read().strip().encode()).hexdigest()
+   owner = os.stat(env_path)
+   lines = open(env_path).read().splitlines()
+   for i, line in enumerate(lines):
+       if line.startswith("VERIFACT_API_KEY_HASHES="):
+           items = [item.strip() for item in line.split("=", 1)[1].split(",") if item.strip()]
+           if digest not in items:
+               raise SystemExit("the bot key's hash is not in VERIFACT_API_KEY_HASHES as a plain hash: nothing changed")
+           lines[i] = "VERIFACT_API_KEY_HASHES=" + ",".join("bot=" + item if item == digest else item for item in items)
+           break
+   with open(env_path + ".new", "w") as f:
+       f.write("\n".join(lines) + "\n")
+   os.chown(env_path + ".new", owner.st_uid, owner.st_gid)
+   os.chmod(env_path + ".new", 0o600)
+   os.replace(env_path + ".new", env_path)
+   print("named the bot's key (hash", digest[:12] + ")")
+   PY
+   ```
+5. **Turn the database on and apply** (the API restarts once to read the renamed key: ~35 s):
+   ```bash
+   if sudo -u deploy grep -q '^COMPOSE_PROFILES=' /opt/verifact/.env; then
+     sudo -u deploy sed -i -E 's/^(COMPOSE_PROFILES=.*)$/\1,db/' /opt/verifact/.env
+   else
+     printf 'COMPOSE_PROFILES=db\n' | sudo -u deploy tee -a /opt/verifact/.env >/dev/null
+   fi
+   sudo -u deploy grep '^COMPOSE_PROFILES=' /opt/verifact/.env       # COMPOSE_PROFILES=bot,db
+   sudo -u deploy /opt/verifact/deploy.sh reload
+   ```
+   `reload` starts Postgres alone and waits for it, applies `deploy/migrations/0001_check_log.sql`, gives
+   the role `verifact_app` its password, then starts the core and the bot as before. A database problem
+   is logged as `warning: database: …` and the API starts without the check log.
+6. **Check it:**
+   ```bash
+   sudo -u deploy /opt/verifact/deploy.sh status     # db: healthy
+   curl -s https://verifact-ritikesh.duckdns.org/health; echo     # "database":"ok"
+   ```
+   Check one claim on the web page and one in the bot, then:
+   ```bash
+   sudo docker exec verifact-postgres-1 psql -U verifact -d verifact -c \
+     "SELECT created_at, channel, status, verdict, n_claims FROM checks ORDER BY id DESC LIMIT 5"
+   ```
+   Expect a `web` row and a `bot` row with status 200.
+7. **Nightly backups** (a systemd timer: 02:30 IST, and at the next boot if the VM was off then). Install
+   it and make the first backup now:
+   ```bash
+   sudo install -m 644 /opt/verifact/repo/deploy/systemd/verifact-nightly.service \
+     /opt/verifact/repo/deploy/systemd/verifact-nightly.timer /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now verifact-nightly.timer
+   sudo systemctl start verifact-nightly.service              # the first run, now (takes seconds)
+   sudo journalctl -u verifact-nightly -n 20 --no-pager        # "backup written: …"
+   sudo ls -l /opt/verifact/backups                            # one verifact-<time>.dump, -rw-------
+   systemctl list-timers verifact-nightly.timer                # the next run
+   ```
+   Then do the restore test in [`operations.md`](operations.md#test-a-restore) once, so you know the
+   backups work.
+8. **UptimeRobot keyword monitor** (free): *Add New Monitor* → type **Keyword** → URL
+   `https://verifact-ritikesh.duckdns.org/health` → keyword `"database":"ok"` → *Alert when: keyword not
+   exists* → interval 5 minutes. `/health` stays 200 when the database is down (the site works), so the
+   existing monitor can't see it; this one can.
+9. **Memory, for `RESULTS.md`:** after a few checks,
+   ```bash
+   free -m
+   sudo docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'
+   ```
+   Postgres should use ~50 MB of its 128 MB cap.
+
+**Turn it off:** remove `db` from `COMPOSE_PROFILES`, then `reload`: the Postgres container is removed,
+its data volume `verifact_pg-data` and the backups stay. While the files in `secrets/api/` exist, the
+API keeps trying to connect (`/health`: `"database":"down"`, and the keyword monitor alerts); move
+them away too if it is off for good.
+**Rotate the API role's password:** replace `secrets/api/db_password` (the step 3 snippet, for that file
+only, after `sudo rm` of the old one), then `reload`: `deploy.sh` sets the role's new password, and the
+API reads the file again at its next connection.
+**Rotate the HMAC key:** replace `secrets/api/checklog_hmac_key` the same way, add
+`store.hmac_key_id=2` (one more than before) to `VERIFACT_SET_EXTRA` in `.env`, then `reload`. Rows keep the
+id of the key that made them; fingerprints from different keys don't match.
+`secrets/postgres_password` is read only when the database is first created; changing it later does
+nothing (the owner logs in only on the container's own socket, without a password).
+
 ---
 
 ## Part 2: operating it

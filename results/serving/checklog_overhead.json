@@ -1,0 +1,25 @@
+{
+ "date": "2026-12-07T11:27:51+00:00",
+ "python": "3.12.16",
+ "machine": "x86_64",
+ "rss_mb": {
+  "start": 26.5,
+  "after_import_psycopg": 38.3,
+  "writer_connected": 43.8,
+  "after_writes": 44.3
+ },
+ "enqueue": {
+  "n": 5000,
+  "median_us": 75.9,
+  "p99_us": 214.1,
+  "max_us": 4183.8,
+  "dropped": 0
+ },
+ "writer": {
+  "records": 2000,
+  "seconds": 6.69,
+  "records_per_s": 299,
+  "cpu_ms_per_record": 1.384,
+  "dropped": 0
+ }
+}

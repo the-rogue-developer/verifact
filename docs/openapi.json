@@ -28,6 +28,24 @@
        "title": "X-Api-Key"
       },
       "description": "Trusted clients only"
+     },
+     {
+      "name": "x-verifact-client",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "The VeriFact web page sends `web`. A statistics label only.",
+       "title": "X-Verifact-Client"
+      },
+      "description": "The VeriFact web page sends `web`. A statistics label only."
      }
     ],
     "requestBody": {
@@ -390,6 +408,18 @@
        }
       ],
       "title": "Error"
+     },
+     "database": {
+      "type": "string",
+      "title": "Database",
+      "description": "The check log's database: ok, down, starting (the first seconds) or not_configured. Never affects the status code.",
+      "default": "not_configured"
+     },
+     "database_dropped": {
+      "type": "integer",
+      "title": "Database Dropped",
+      "description": "Check-log records dropped since the start (database down, slow, or the queue full).",
+      "default": 0
      }
     },
     "type": "object",

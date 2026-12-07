@@ -12,9 +12,13 @@ Environment (secrets only ever come from here, never from git):
     VERIFACT_IMAGE_SET        overrides set by the Docker image (the model bundle pin)
     VERIFACT_SET              overrides, "key=value;key=value"; applied after VERIFACT_IMAGE_SET
     REDIS_URL                 verdict cache + rate-limit counters (unset: in-process)
-    VERIFACT_API_KEY_HASHES   comma-separated SHA-256 hashes of trusted-client keys
+    VERIFACT_API_KEY_HASHES   comma-separated SHA-256 hashes of trusted-client keys (optionally name=hash;
+                              the key named "bot" is the Telegram bot's)
     GIT_SHA                   reported by /version (baked into the image in M2)
     HF_TOKEN, HF_HOME         private model bundle download and its cache
+
+The check log (M4, verifact.store) is on when the store's secret files are readable (store.secrets_dir);
+it writes in a background thread, so a database that is down or slow never delays a request.
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ import os
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
@@ -36,8 +41,9 @@ from fastapi.responses import JSONResponse
 from .. import __version__
 from ..preprocess.clean import clean_text
 from ..serving.loader import check_serving_config, load_serving, load_serving_config
+from ..store import CheckRecord, claim_rows, open_check_log
 from .cache import make_cache
-from .limits import BodySizeLimit, InvalidApiKey, RateLimiter, identify, parse_key_hashes
+from .limits import BodySizeLimit, InvalidApiKey, RateLimiter, channel_of, identify, parse_key_hashes
 from .logs import configure_logging, event
 from .schemas import ErrorBody, Health, VerifyRequest, VerifyResponse, Version
 from .service import Busy, VerifyService
@@ -57,8 +63,9 @@ def env_overrides(env) -> list[str]:
 
 
 def create_app(config_path: str | None = None, overrides: list[str] | None = None, *, loader=None,
-               env: dict | None = None) -> FastAPI:
-    """loader(cfg) -> serving.loader.Loaded; tests pass a fake one. env defaults to os.environ."""
+               env: dict | None = None, store_connect: Callable[[], object] | None = None) -> FastAPI:
+    """loader(cfg) -> serving.loader.Loaded; tests pass a fake one. env defaults to os.environ.
+    store_connect: opens a database connection for the check log; tests pass a fake one."""
     env = os.environ if env is None else env
     config_path = config_path or env.get("VERIFACT_SERVING_CONFIG", "configs/serving.yaml")
     # The image's own settings (the model bundle pin) first, so a deployment's VERIFACT_SET can still change them.
@@ -71,6 +78,7 @@ def create_app(config_path: str | None = None, overrides: list[str] | None = Non
     redis_url = env.get("REDIS_URL") or None
     cache = make_cache(cfg["cache"], redis_url)
     limiter = RateLimiter(api_cfg["rate_limits"], redis_url or "memory://")
+    check_log = open_check_log(cfg["store"], store_connect) if cfg.get("store") else None
     loader = loader or load_serving
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     state = {"status": "loading", "error": None, "service": None, "info": {}}
@@ -99,15 +107,36 @@ def create_app(config_path: str | None = None, overrides: list[str] | None = Non
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         threading.Thread(target=load, name="verifact-load", daemon=True).start()
+        if check_log is not None:
+            check_log.writer.start()
         yield
         if state["service"] is not None:
             state["service"].shutdown()
+        if check_log is not None:
+            check_log.writer.stop()
 
     app = FastAPI(title="VeriFact API", version=__version__, lifespan=lifespan,
                   description="Evidence-based checking of English, Hindi and Hinglish messages. Each claim is "
                               "checked against retrieved Wikipedia evidence by a fine-tuned NLI verifier.")
     app.state.ready = ready
     app.state.verifact = state
+    app.state.check_log = check_log
+
+    def log_check(request: Request, status: int, latency_ms: float) -> None:
+        """Queue the check-log record of a /verify request that passed the rate limit (never raises)."""
+        fields = getattr(request.state, "check", None)
+        if check_log is None or fields is None:
+            return
+        try:
+            service = state["service"]
+            record = CheckRecord(created_at=datetime.now(timezone.utc), request_id=request.state.request_id,
+                                 status=status, latency_ms=int(latency_ms), hmac_key_id=check_log.hmac_key_id,
+                                 model_key=service.model_key if service is not None else None,
+                                 verifier_sha256=state["info"].get("verifier_sha256"), git_sha=env.get("GIT_SHA"),
+                                 **fields)
+            check_log.writer.submit(record)
+        except Exception as error:  # noqa: BLE001 - the check log must never break an answer
+            event(log, "checklog_record_failed", logging.ERROR, error=type(error).__name__)
 
     @app.middleware("http")
     async def request_log(request: Request, call_next):
@@ -119,6 +148,7 @@ def create_app(config_path: str | None = None, overrides: list[str] | None = Non
         response.headers["X-Request-ID"] = request.state.request_id
         event(log, "request", request_id=request.state.request_id, method=request.method, path=request.url.path,
               status=response.status_code, latency_ms=latency, **request.state.fields)
+        log_check(request, response.status_code, latency)
         return response
 
     if api_cfg.get("cors_origins"):
@@ -138,7 +168,9 @@ def create_app(config_path: str | None = None, overrides: list[str] | None = Non
 
     @app.post("/verify", response_model=VerifyResponse, responses=errors, summary="Check a message")
     async def verify(body: VerifyRequest, request: Request,
-                     x_api_key: str | None = Header(None, description="Trusted clients only")):
+                     x_api_key: str | None = Header(None, description="Trusted clients only"),
+                     x_verifact_client: str | None = Header(None, description="The VeriFact web page sends `web`. "
+                                                            "A statistics label only.")):
         try:
             client = identify(x_api_key, request.client.host if request.client else None, key_hashes)
         except InvalidApiKey:
@@ -148,7 +180,12 @@ def create_app(config_path: str | None = None, overrides: list[str] | None = Non
         if not allowed:
             request.state.fields["limit"] = rule
             return _error(429, "rate limit exceeded", request, {"Retry-After": str(retry_after)})
+        # From here on every answer is logged in the check log (429s are not: a flood can't grow the database).
+        channel = channel_of(client, x_verifact_client)
+        request.state.fields["channel"] = channel
         cleaned = clean_text(body.text)
+        if check_log is not None:
+            request.state.check = {"channel": channel, "message_hmac": check_log.hmac(cleaned)}
         if not cleaned:
             return _error(422, "the message has no text left after cleaning", request)
         if len(cleaned) > int(api_cfg["max_chars"]):
@@ -168,13 +205,19 @@ def create_app(config_path: str | None = None, overrides: list[str] | None = Non
         request.state.fields.update(verdict=result["verdict"], language=result["language"],
                                     claims=len(result["claims"]), cache="hit" if cached else "miss",
                                     backend=f"{result['model']['verifier_backend']}/{result['model']['reranker_backend']}")
+        if check_log is not None:
+            request.state.check.update(language=result["language"], verdict=result["verdict"],
+                                       n_claims=len(result["claims"]), cache_hit=cached, claims=claim_rows(result))
         latency = round((time.perf_counter() - request.state.started) * 1000, 1)
         return {**result, "request_id": request.state.request_id, "cached": cached, "latency_ms": latency}
 
     @app.get("/health", response_model=Health, responses={503: {"model": Health}}, summary="Readiness")
     async def health():
         reachable = await asyncio.to_thread(cache.ping)
-        body = {"status": state["status"], "cache": cache.kind, "cache_reachable": reachable, "error": state["error"]}
+        body = {"status": state["status"], "cache": cache.kind, "cache_reachable": reachable, "error": state["error"],
+                "database": check_log.writer.state if check_log is not None else "not_configured",
+                "database_dropped": check_log.writer.dropped_total if check_log is not None else 0}
+        # The status code depends on the models only: Docker's health check and deploys ignore the database.
         return JSONResponse(body, status_code=200 if state["status"] == "ok" else 503)
 
     @app.get("/version", response_model=Version, summary="Code and model versions")

@@ -55,6 +55,23 @@ api:
     api_key: ["120/minute", "20000/day"]      # per key (X-API-Key); keys come from VERIFACT_API_KEY_HASHES
   log_level: INFO
 
+store:                           # the check log (M4): verifact.store, docs/plans/m4.md
+  enabled: true
+  # A directory, bind-mounted read-only into the API container (deploy/docker-compose.yml). The check log
+  # is on only when both files are readable: db_password (role verifact_app) and checklog_hmac_key.
+  # Missing files mean "check log off", never "API won't start".
+  secrets_dir: /run/verifact-secrets
+  host: postgres                 # on the private `data` network; never published
+  port: 5432
+  dbname: verifact
+  user: verifact_app             # INSERT only (deploy/migrations)
+  connect_timeout_s: 3
+  queue_size: 1000               # records waiting for the writer thread; more are dropped and counted
+  backoff_s: 30                  # after a failure, drop records for this long instead of reconnecting
+  idle_ping_s: 60                # an idle writer checks its connection this often (so /health stays true)
+  summary_interval_s: 3600       # a log line with the written / dropped counters
+  hmac_key_id: 1                 # raise when checklog_hmac_key is replaced (stored with each row)
+
 cache:
   enabled: true
   ttl_s: 86400                   # 24 h; cached values hold the extracted claims, so keep it short

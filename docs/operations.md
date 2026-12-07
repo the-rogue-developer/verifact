@@ -468,5 +468,38 @@ tailscale ip -4             # the 100.x address that DEPLOY_HOST holds
 - **Don't copy fact-check data to the server** (`test_time`, NewsMeter, challenge sets); the parity data
   folder holds FEVER dev and the Hindi test only.
 - **Don't `sudo shutdown` to save credit:** the VM stays allocated and keeps billing. Stop it from
-  the portal (deallocates) or use auto-shutdown.
+  the portal (deallocates), by hand. **Don't turn auto-shutdown back on**: it deallocates the VM every
+  night, taking the API offline and killing long runs.
 - **Don't change Azure resources from the CLI**; use read-only `az … list/show` commands, and the portal for changes.
+
+## Troubleshooting
+
+**Tailscale shows `verifact-vm` as "Not connected" (SSH times out, the site is down)**
+1. Portal → VM → Overview: is the status *Stopped (deallocated)*?
+2. Portal → VM → **Activity log**: look for **"Deallocate Virtual Machine"**. *Event initiated by*
+   **"Azure Lab Services"** means the auto-shutdown schedule did it: turn it off (VM → Operations →
+   Auto-shutdown → *Off*). Any other initiator is a person or a policy; find out who before starting it.
+   Read-only from the laptop:
+   ```bash
+   az monitor activity-log list -g verifact-rg --offset 3d --query "[].{time:eventTimestamp, operation:operationName.value, by:caller}" -o table
+   ```
+3. Start it: portal → VM → *Start*. Tailscale reconnects by itself within a minute or two; the public IP
+   is static, so DNS still points at it.
+
+**After a VM restart** (start after deallocation, `sudo reboot`, a host maintenance event)
+- `caddy` and `redis` start by themselves (`restart: unless-stopped`), and so does `tailscaled`.
+- The **API** also starts by itself, **unless it had been stopped by hand**: Docker doesn't restart a
+  container that was stopped on purpose. `deploy.sh stop-api` does that, and so does `parity.sh` while
+  it runs (if the VM goes down mid-run, its `start-api` at the end never happens). Check and fix:
+  ```bash
+  cd /
+  sudo docker ps -a --format 'table {{.Names}}\t{{.Status}}'     # verifact-api-1 "Exited"?
+  sudo -u deploy /opt/verifact/deploy.sh start-api               # starts it and waits for health
+  sudo -u deploy /opt/verifact/deploy.sh status
+  curl -s https://verifact-ritikesh.duckdns.org/version; echo     # git_sha = state/current
+  ```
+- An interrupted parity run leaves its model bundle behind: `sudo rm -rf /opt/verifact/parity/bundle`
+  (several GB). Its data folder holds only FEVER dev and the Hindi test, and can stay.
+
+**More:** the table at the end of [`deploy.md`](deploy.md#troubleshooting) (certificates, rolled-back
+deploys, out of memory, the environment's secrets).

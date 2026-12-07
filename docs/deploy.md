@@ -131,7 +131,10 @@ ssh-keygen -t ed25519 -a 100 -C "verifact-deploy (GitHub Actions)" -N "" -f ~/.s
   - Public IP: new, **Standard SKU, Static**, so the DNS record never has to change.
   - NIC network security group: **Basic**, inbound ports **None** (rules are added below).
 - **Management:**
-  - **Auto-shutdown** on, if you won't keep it running 24/7 (see *Cost*), with your email for the 30-minute warning.
+  - **Auto-shutdown: Off.** The create wizard can turn it on by default; check the box. It *deallocates*
+    the VM at a fixed time every night, which takes the public API offline and kills long jobs. It
+    once stopped a parity run at 01:02 IST. In the Activity log this shows up as
+    "Deallocate Virtual Machine", initiated by "Azure Lab Services" (the schedule's owner).
   - Leave boot diagnostics **on** (managed storage): this enables the serial console, the emergency way in.
 - Create, then add the inbound rules: VM → **Networking → Network settings → Create port rule → Inbound**:
 
@@ -142,6 +145,23 @@ ssh-keygen -t ed25519 -a 100 -C "verifact-deploy (GitHub Actions)" -N "" -f ~/.s
 
   There is **no rule for 22**. SSH arrives only through Tailscale, which connects outbound from the VM, so no inbound rule is needed.
   Port 80 stays open for Let's Encrypt's check, and Caddy redirects everything else on it to HTTPS.
+
+**Checklist after creating the VM** (fix anything that differs in the portal; the `az` commands only read):
+
+| Check | Where | Why |
+|---|---|---|
+| **Auto-shutdown is Off** | VM → Operations → **Auto-shutdown** → *Off*, Save | A nightly deallocation takes the API offline and interrupts long runs (see above). |
+| **Public IP is Static** (Standard SKU) | VM → Overview → Public IP address → **Configuration** → Assignment *Static* | A dynamic IP is released when the VM is deallocated and comes back different. DuckDNS would then point at someone else's address, and certificate renewal would fail. |
+| No inbound rule for 22 | VM → Networking | SSH only through Tailscale. |
+| Boot diagnostics on | VM → Help → Boot diagnostics | The serial console needs it. |
+
+```bash
+az network public-ip list -g verifact-rg --query "[].{name:name, ip:ipAddress, assignment:publicIPAllocationMethod, sku:sku.name}" -o table
+# expect: Static, Standard
+az resource list -g verifact-rg --resource-type Microsoft.DevTestLab/schedules -o table
+# expect: no rows (auto-shutdown off). If a shutdown-computevm-verifact-vm row exists, check in the portal that it's Off.
+az network nsg rule list -g verifact-rg --nsg-name verifact-vm-nsg -o table      # 80 and 443 only
+```
 
 ### 5. Join the VM to the tailnet, without SSH
 VM → **Operations → Run command → RunShellScript**:
@@ -705,10 +725,12 @@ python scripts/run_loadtest.py --url https://verifact-ritikesh.duckdns.org --lab
 | Static Standard public IPv4 ($0.005/h) | ~$3.7 |
 | Outbound traffic (first 100 GB free) | ~$0 |
 | **Total, 24/7** | **~$24**, so $100 lasts about 4 months |
-| Running 12 h a day (auto-shutdown) | ~$15, about 6–7 months |
+| Running 12 h a day (deallocated by hand overnight) | ~$15, about 6–7 months |
 | Deallocated, started only for demos | ~$6 (disk + IP) |
 
-- **Auto-shutdown** (VM → Operations → Auto-shutdown) **deallocates** the VM at a set time (choose *India Standard Time*). Start it again from the portal; the containers come back by themselves in about 35 s.
+- **Keep auto-shutdown off** while the API is public (see step 4). To save credit, **deallocate by hand**
+  (portal → VM → *Stop*) when nobody needs the API, and check that nothing long is running first. After
+  *Start*, check the API as in `docs/operations.md`, *After a VM restart*.
 - **Stop vs deallocate:** *Stop* in the portal deallocates (no compute charge). `sudo shutdown` from inside the VM does **not**: the VM stays allocated and keeps billing.
 - **Budget alerts** (step 1) email you at $12.50, $20 and $25 a month.
 - **When the credit runs out**, Azure disables the subscription and stops its resources; with no card on file, nothing is charged. Copy anything you need (results, the parity report) before that.
@@ -722,4 +744,5 @@ python scripts/run_loadtest.py --url https://verifact-ritikesh.duckdns.org --lab
 | Out of memory | `sudo dmesg | grep -i -E "oom|killed"`, then raise `API_MEM_LIMIT` in `.env` and `reload`, or resize the VM to 8 GB (VM → Size; a 2-minute stop). |
 | `deploy.sh` or `docker compose` says it can't stat / read the current directory (permission denied) | An installed `deploy.sh` older than 2026-12-06: reinstall it (Part 2, "`deploy.sh` itself changed"). Meanwhile, `cd /` before `sudo -u deploy …`. |
 | Deploy workflow fails at the Tailscale step with empty secrets | The environment named in `deploy.yml` (`verifact-production`) must be the one holding the secrets (step 8). |
-| Can't SSH | Is Tailscale up on your laptop? Is the VM running? Emergency way in: VM → Help → **Serial console**. |
+| Can't SSH | Is Tailscale up on your laptop? Is the VM running? If Tailscale shows it "Not connected", check the Activity log for a deallocation (`operations.md`, *Troubleshooting*). Emergency way in: VM → Help → **Serial console**. |
+| Site down after the VM was started again | Caddy and Redis restart by themselves; the API doesn't if it had been stopped (`stop-api`, or an interrupted `parity.sh`): `deploy.sh start-api` (`operations.md`, *After a VM restart*). |

@@ -239,6 +239,24 @@ verifier makes much better use of evidence is the core claim of the project.
 - Save `artifacts/` to Google Drive: Colab deletes local files when the session ends.
 - Fix seeds and report mean ± std over 3 seeds for your main results.
 
+## Privacy
+
+What the live site (web page, Telegram bot, API) keeps, and for how long. Details: the page's "Your
+data" note, the bot's `/start`, [`docs/plans/m4.md`](docs/plans/m4.md) and
+[`docs/operations.md`](docs/operations.md) ("Database").
+
+- **Every check:** the message is checked in memory and never written to disk or to a log. Its claims and
+  the result stay in the server's cache for 24 hours. A record of the check is kept for 1 year, with the
+  time, the result, the labels and the evidence passages' IDs. It holds no text and no IP address: the
+  message appears only as a keyed fingerprint (HMAC) that can't be turned back into text.
+- **Only when someone rates a result (👍/👎):** the check's claims and the optional comment are stored
+  for 180 days, with phone numbers, emails, links, @handles and ID numbers (Aadhaar, PAN, UPI) removed
+  first. The rating itself, without text, is kept for 1 year. The project's author reviews the votes on
+  a laptop, in a folder outside this repository.
+- **Training:** claims accepted in that review may become training examples for the next model. Training
+  runs on **Google Colab** or **Kaggle** (their GPUs), so those accepted examples are uploaded there for
+  the training run, under Google's and Kaggle's own terms. Nothing else from the site is ever uploaded.
+
 ## Acknowledgements
 
 FEVER (Thorne et al., 2018), X-Fact (Gupta & Srikumar, 2021), IndicClaimBuster

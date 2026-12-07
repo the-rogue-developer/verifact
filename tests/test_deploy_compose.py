@@ -47,6 +47,7 @@ KEY = "test-bot-key-for-the-compose-test-00001"
 BOT_UID = API_UID = 10001
 PG_UID = 70
 WEB_TEXT = "Kalindi Varmaputra said the Ranchi metro opens in 2031."     # must never reach the database
+MIGRATIONS = len(sorted((ROOT / "deploy" / "migrations").glob("[0-9][0-9][0-9][0-9]_*.sql")))
 
 
 def usable() -> str | None:
@@ -104,7 +105,7 @@ def site(tmp_path_factory):
     commit_a = sh("git", "-C", str(source), "rev-parse", "HEAD").stdout.strip()
     (source / "deploy" / "release-b").write_text("B\n", encoding="utf-8")
     # B adds an additive migration: rolling back from B to A must leave A's API writing into B's schema.
-    migration = source / "deploy" / "migrations" / "0002_test_note.sql"
+    migration = source / "deploy" / "migrations" / f"{MIGRATIONS + 1:04d}_test_note.sql"
     migration.write_text("ALTER TABLE checks ADD COLUMN test_note text;\n", encoding="utf-8")
     with open(source / "deploy" / "migrations" / "CHECKSUMS", "a", encoding="utf-8") as checksums:
         checksums.write(f"{hashlib.sha256(migration.read_bytes()).hexdigest()}  {migration.name}\n")
@@ -163,11 +164,11 @@ def site(tmp_path_factory):
         as_root("chown", owner, str(secrets / name))
         as_root("chmod", mode, str(secrets / name))
 
-    def deploy(*command: str) -> subprocess.CompletedProcess:
+    def deploy(*command: str, **extra_env: str) -> subprocess.CompletedProcess:
         # Not VERIFACT_BOT_IMAGE: deploy.sh reads that name as the bot's repository (default: ghcr.io/...).
         env = {key: value for key, value in os.environ.items() if key not in ("VERIFACT_BOT_IMAGE", "VERIFACT_IMAGE")}
         env.update(VERIFACT_HOME=str(home), VERIFACT_PROJECT=project, HEALTH_TIMEOUT="180",
-                   BOT_HEALTH_TIMEOUT="60", HEALTH_INTERVAL="2")
+                   BOT_HEALTH_TIMEOUT="60", HEALTH_INTERVAL="2", **extra_env)
         return subprocess.run(["bash", str(ROOT / "deploy" / "deploy.sh"), *command], env=env,
                               capture_output=True, text=True)
 
@@ -238,7 +239,8 @@ def test_1_deploy_starts_the_real_compose_bot_with_its_read_only_secrets(site):
     # M4: postgres was started first and on its own, migrated, and the API logs checks into it.
     assert err.index("applying migration 0001_check_log.sql") < err.index("starting redis api caddy")
     assert "db:       healthy" in status and "warning: database" not in err
-    assert site["psql"]("SELECT string_agg(version::text, ',' ORDER BY version) FROM schema_migrations") == "1"
+    assert site["psql"]("SELECT string_agg(version::text, ',' ORDER BY version) FROM schema_migrations") == \
+        ",".join(str(n) for n in range(1, MIGRATIONS + 1))
 
 
 def test_1b_every_check_is_logged_without_its_text_and_the_app_role_cannot_read(site):
@@ -269,6 +271,82 @@ def test_1b_every_check_is_logged_without_its_text_and_the_app_role_cannot_read(
     assert out == ["denied"] * 5
     health = site["api"]("/health")[1]
     assert health["database"] == "ok" and health["database_dropped"] == 0
+
+
+APP_ROLE_PROBE = """\
+import psycopg, sys
+pw = open('/run/verifact-secrets/db_password').read().strip()
+c = psycopg.connect(host='postgres', dbname='verifact', user='verifact_app', password=pw, autocommit=True)
+for sql in sys.argv[1:]:
+    try:
+        c.execute(sql); print('allowed')
+    except psycopg.errors.InsufficientPrivilege:
+        print('denied')
+"""
+
+
+def test_1c_a_vote_is_stored_scrubbed_exported_reviewed_and_its_text_expires(site):
+    """M4, PR B, on the real database with the real deploy.sh: the scrubbed vote, one vote per check,
+    the app role's narrow grants, the export, the review and the 180-day text retention."""
+    psql = site["psql"]
+    text = "Call 9876543210 or mail kalindi@example.com: the Ranchi metro opens in 2031."
+    status, check, _ = site["api"]("/verify", {"text": text}, {"X-VeriFact-Client": "web"})
+    assert status == 200 and len(check["check_id"]) == 22
+    vote = {"check_id": check["check_id"], "rating": "down", "reason": "outdated",
+            "comment": "Wrong, ring me on +91 98765 43210"}
+    status, saved, _ = site["api"]("/feedback", vote)
+    assert status == 200 and saved["saved"] is True, saved
+    where = f"WHERE check_id = '{check['check_id']}'"
+    assert psql(f"SELECT channel, rating, reason, comment, claims_scrubbed FROM feedback {where}") == \
+        'web|down|outdated|Wrong, ring me on [PHONE]|{"email": 1, "phone": 1}'
+    assert psql(f"SELECT claim, label, evidence_ids FROM feedback_claims {where}") == \
+        "Call [PHONE] or mail [EMAIL]: the Ranchi metro opens in 2031.|SUPPORTS|{p1}"
+    assert psql(f"SELECT f.request_id = c.request_id FROM feedback f JOIN checks c USING (request_id) {where}") == "t"
+    # One vote per check: a second one replaces the first.
+    assert site["api"]("/feedback", {"check_id": check["check_id"], "rating": "up"})[0] == 200
+    assert psql(f"SELECT count(*), max(rating), max(reason) IS NULL FROM feedback {where}") == "1|up|t"
+    assert site["api"]("/feedback", {"check_id": "A" * 22, "rating": "up"})[0] == 404
+    dump = sh("docker", "exec", site["container"]("postgres"), "pg_dump", "-U", "verifact", "-d", "verifact").stdout
+    assert "9876543210" not in dump and "98765 43210" not in dump and "kalindi@example.com" not in dump
+
+    # The API's role: the upsert's grants and nothing more (docs/plans/m4.md, change 1).
+    probes = {"SELECT check_id FROM feedback": "allowed",            # the conflict target: needed by ON CONFLICT
+              "SELECT rating FROM feedback": "denied", "SELECT comment FROM feedback": "denied",
+              "SELECT * FROM feedback": "denied", "SELECT * FROM feedback_claims": "denied",
+              "UPDATE feedback SET review_status = 'accepted'": "denied",
+              "UPDATE feedback SET channel = 'api'": "denied", "UPDATE feedback_claims SET claim = 'x'": "denied",
+              "DELETE FROM feedback": "denied", "DELETE FROM feedback_claims": "denied",
+              "INSERT INTO feedback (check_id, request_id, channel, rating, review_status) VALUES "
+              "('x', gen_random_uuid(), 'web', 'up', 'accepted')": "denied",
+              "SELECT count(*) FROM checks": "denied"}
+    out = sh("docker", "exec", site["container"]("api"), "python", "-c", APP_ROLE_PROBE, *probes).stdout.split()
+    assert dict(zip(probes, out)) == probes
+
+    # The export: settled votes as JSON lines, mode 600, marked exported; a second run finds nothing new.
+    result = site["deploy"]("export-feedback", FEEDBACK_SETTLE="0 seconds")
+    assert result.returncode == 0, result.stderr
+    [export] = sorted((site["home"] / "exports").glob("feedback-*.jsonl"))
+    assert oct(export.stat().st_mode & 0o777) == "0o600"
+    lines = [json.loads(line) for line in export.read_text(encoding="utf-8").splitlines()]
+    mine = next(line for line in lines if line["claims"][0]["claim"].startswith("Call [PHONE]"))
+    # The later 👍 replaced the whole earlier vote, its reason and comment too.
+    assert (mine["rating"], mine["channel"], mine["reason"], mine["comment"]) == ("up", "web", None, None)
+    assert "check_id" not in mine and "request_id" not in mine and "9876543210" not in export.read_text("utf-8")
+    assert psql(f"SELECT review_status FROM feedback {where}") == "exported"
+    again = site["deploy"]("export-feedback", FEEDBACK_SETTLE="0 seconds")
+    assert again.returncode == 0 and "no new feedback" in again.stderr
+
+    # The review, by the ids in the export file; an id that wasn't exported is not touched.
+    result = site["deploy"]("review", "accepted", f"{mine['id']},999999")
+    assert result.returncode == 0 and "1 of 2 votes marked accepted" in result.stderr
+    assert psql(f"SELECT review_status, reviewed_at IS NOT NULL FROM feedback {where}") == "accepted|t"
+    assert site["deploy"]("review", "maybe", "1").returncode == 1
+
+    # Retention: after FEEDBACK_TEXT_KEEP the claim and comment text go; the rating and labels stay.
+    result = site["deploy"]("nightly", FEEDBACK_TEXT_KEEP="0 seconds")
+    assert result.returncode == 0, result.stderr
+    assert psql(f"SELECT rating, comment IS NULL, text_removed_at IS NOT NULL FROM feedback {where}") == "up|t|t"
+    assert psql(f"SELECT claim IS NULL, label FROM feedback_claims {where}") == "t|SUPPORTS"
 
 
 def test_2_reload_with_a_broken_bot_config_keeps_the_api_and_stops_the_bot(site):
@@ -317,7 +395,8 @@ def test_4_a_missing_secret_file_changes_nothing(site):
 def test_5_after_a_rollback_across_a_migration_the_older_release_still_writes(site):
     # Test 3 deployed B (whose migration 0002 was applied before its bot failed) and rolled back to A.
     psql = site["psql"]
-    assert psql("SELECT string_agg(version::text, ',' ORDER BY version) FROM schema_migrations") == "1,2"
+    assert psql("SELECT string_agg(version::text, ',' ORDER BY version) FROM schema_migrations") == \
+        ",".join(str(n) for n in range(1, MIGRATIONS + 2))
     assert (site["home"] / "state" / "current").read_text(encoding="utf-8").strip() == site["a"]
     before = int(psql("SELECT count(*) FROM checks"))
     status, body, _ = site["api"]("/verify", {"text": "Ranchi is the capital of Jharkhand. (after rollback)"})

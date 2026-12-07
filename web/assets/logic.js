@@ -112,3 +112,41 @@ export function formatScore(value) {
 export function charCount(text) {
   return Array.from(text || "").length;
 }
+
+// ---- feedback (M4): 👍/👎 under a result, then an optional reason and comment ----------------------------
+export const COMMENT_MAX_CHARS = 280;       // src/verifact/api/schemas.py COMMENT_MAX_CHARS
+
+// The API's reasons (src/verifact/store/feedback.py REASONS; tests/test_web.py checks they match).
+export const FEEDBACK_REASONS = [
+  ["wrong_verdict", "The verdict is wrong"],
+  ["claim_wrong", "A claim was checked wrongly"],
+  ["evidence_not_relevant", "The evidence doesn't fit the claim"],
+  ["claims_split_wrong", "The message was split into claims wrongly"],
+  ["outdated", "It's outdated"],
+  ["other", "Something else"],
+];
+
+// The POST /feedback body. Only these fields: the server keeps its own copy of the claims, so the page
+// never sends them (the API refuses any other field).
+export function feedbackBody(checkId, rating, reason, comment) {
+  const body = {check_id: checkId, rating};
+  if (reason) body.reason = reason;
+  const text = String(comment || "").trim();
+  if (text) body.comment = text;
+  return body;
+}
+
+// What to say when a rating was not saved: {status, retryAfter} or {network: true}.
+export function describeFeedbackError(failure) {
+  if (failure.network) return "Your rating couldn't be sent (no connection). Please try again.";
+  switch (failure.status) {
+    case 404:
+      return "This result is more than 24 hours old. Check the message again to rate it.";
+    case 429:
+      return `Too many ratings for now. Try again in ${parseRetryAfter(failure.retryAfter) || 60} s.`;
+    case 503:
+      return "Your rating can't be saved right now (nothing was stored). Please try again later.";
+    default:
+      return "Something went wrong, and your rating was not saved. Please try again later.";
+  }
+}

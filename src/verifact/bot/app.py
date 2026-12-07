@@ -10,6 +10,11 @@ Why one at a time: the API serves one inference at a time with a queue of 2 (con
 sent several checks at once it could fill that queue by itself and web users would get 503s. Through
 one worker, bot users wait in the bot's own queue instead, and the API never sees more than one of them.
 
+Feedback (M4): a result that can be rated gets 👍/👎 buttons. A press arrives as a callback_query and is
+handled in the polling loop itself (POST /feedback is quick and needs no model, so it doesn't wait behind
+the checks): 👍 is saved; 👎 is saved, then the buttons turn into reasons, and a reason replaces the vote.
+Presses have their own per-user limit. Only private chats; no free-text comments in the bot.
+
 Failure rules (docs/operations.md, "The bot and deploys"):
   * Telegram unreachable or answering errors: log it, back off (2, 4, ... 60 s), keep going. The
     heartbeat is touched on every loop iteration, so the container stays healthy and a Telegram outage
@@ -67,9 +72,11 @@ class Heartbeat:
 
 class Bot:
     def __init__(self, cfg: dict, telegram: TelegramClient, api: ApiClient, limiter: UserLimiter,
-                 heartbeat: Heartbeat, cache_hours: int = 24):
+                 heartbeat: Heartbeat, cache_hours: int = 24, callback_limiter: UserLimiter | None = None):
         self.cfg, self.tg, self.api, self.limiter, self.heartbeat = cfg, telegram, api, limiter, heartbeat
         self.cache_hours = cache_hours
+        limits = cfg.get("callback_limits") or {"per_minute": 10, "per_day": 200}
+        self.callback_limiter = callback_limiter or UserLimiter(int(limits["per_minute"]), int(limits["per_day"]))
         self.queue: asyncio.Queue[Job] = asyncio.Queue(maxsize=int(cfg["queue_size"]))
         self.current: Job | None = None
         self.offset: int | None = None
@@ -161,6 +168,9 @@ class Bot:
 
     # ---- one incoming update ------------------------------------------------------------------
     async def handle(self, update: dict) -> None:
+        if isinstance(update.get("callback_query"), dict):
+            await self.handle_button(update["callback_query"])
+            return
         message = update.get("message")
         if not isinstance(message, dict):
             return
@@ -211,6 +221,41 @@ class Bot:
         self.queue.put_nowait(Job(chat_id, message_id, (status or {}).get("message_id"), text, user))
         event(log, "queued", user=user, queue=ahead)
 
+    # ---- a 👍/👎 or reason button ----------------------------------------------------------------
+    async def handle_button(self, query: dict) -> None:
+        answer = None
+        try:
+            message, sender = query.get("message") or {}, query.get("from") or {}
+            chat = message.get("chat") or {}
+            if chat.get("type") != "private" or sender.get("is_bot") or "id" not in sender:
+                return
+            parsed = fmt.parse_callback(query.get("data"))
+            if parsed is None:
+                return
+            rating, check_id, reason = parsed
+            user = self.limiter.tag(sender["id"])
+            allowed, wait, window = self.callback_limiter.check(sender["id"])
+            if not allowed:
+                event(log, "feedback_limited", user=user, limit=window, retry_after=wait)
+                answer = fmt.FEEDBACK_LIMITED
+                return
+            result = await self.api.feedback(check_id, rating, reason)
+            event(log, "feedback", user=user, rating=rating, reason=reason, kind=result.kind, status=result.status,
+                  api_ms=result.api_ms)
+            chat_id, message_id = chat.get("id"), message.get("message_id")
+            if result.kind == "ok":
+                asking = rating == "down" and reason is None
+                answer = fmt.FEEDBACK_ASK_REASON if asking else fmt.FEEDBACK_SAVED
+                markup = fmt.reason_keyboard(check_id) if asking else fmt.NO_KEYBOARD
+            else:
+                answer = fmt.feedback_answer(result.kind)
+                markup = fmt.NO_KEYBOARD if result.kind == "expired" else None     # otherwise: try again later
+            if markup is not None and message_id is not None:
+                await self.send(lambda: self.tg.edit_reply_markup(chat_id, message_id, markup), "edit_keyboard")
+        finally:
+            if query.get("id") is not None:
+                await self.send(lambda: self.tg.answer_callback(query["id"], answer), "answer_button")
+
     # ---- the worker: one API call at a time ---------------------------------------------------
     async def work(self) -> None:
         while True:
@@ -231,31 +276,35 @@ class Bot:
     async def check(self, job: Job) -> None:
         await self.send(lambda: self.tg.send_typing(job.chat_id), "typing")
         result = await self.api.verify(job.text)
+        keyboard = None
         if result.kind == "ok":
             body = result.body
             text = fmt.result_text(body, int(self.cfg["max_claims_shown"]), int(self.cfg["snippet_chars"]))
+            if fmt.parse_callback(f"fb:u:{body.get('check_id')}"):        # the server takes feedback
+                keyboard = fmt.feedback_keyboard(body["check_id"])
             event(log, "check_done", user=job.user, verdict=body.get("verdict"), language=body.get("language"),
                   claims=len(body.get("claims") or []), cached=body.get("cached"), api_ms=result.api_ms)
         else:
             text = fmt.api_problem(result.kind, result.retry_after)
             event(log, "check_failed", logging.WARNING, user=job.user, kind=result.kind, status=result.status,
                   retry_after=result.retry_after, api_ms=result.api_ms)
-        await self.deliver(job, text)
+        await self.deliver(job, text, keyboard)
 
-    async def deliver(self, job: Job, text: str) -> None:
+    async def deliver(self, job: Job, text: str, keyboard: dict | None = None) -> None:
         """Edit the "Checking…" message into the answer; if that fails, send the answer as a new message."""
         if job.status_id is not None:
             try:
-                await self.tg.edit_message(job.chat_id, job.status_id, text)
+                await self.tg.edit_message(job.chat_id, job.status_id, text, reply_markup=keyboard)
                 return
             except (httpx.HTTPError, TelegramError) as error:
                 event(log, "edit_failed", logging.WARNING, user=job.user, error=type(error).__name__,
                       status=getattr(error, "status", None))
-        await self.reply(job.chat_id, job.reply_to, text)
+        await self.reply(job.chat_id, job.reply_to, text, keyboard)
 
     # ---- sending ------------------------------------------------------------------------------
-    async def reply(self, chat_id: int, message_id: int | None, text: str) -> dict | None:
-        return await self.send(lambda: self.tg.send_message(chat_id, text, reply_to=message_id), "send")
+    async def reply(self, chat_id: int, message_id: int | None, text: str, keyboard: dict | None = None) -> dict | None:
+        return await self.send(lambda: self.tg.send_message(chat_id, text, reply_to=message_id, reply_markup=keyboard),
+                               "send")
 
     async def send(self, call, kind: str):
         """A Telegram call whose failure is logged (type only) and otherwise ignored."""

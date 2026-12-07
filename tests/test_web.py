@@ -94,3 +94,42 @@ def test_page_logic_under_node():
     result = subprocess.run(["node", "--test", str(ROOT / "tests" / "web" / "logic.test.mjs")],
                             capture_output=True, text=True, encoding="utf-8")
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_the_page_talks_only_to_verify_and_feedback():
+    js = TEXT["assets/app.js"]
+    assert sorted(set(re.findall(r"fetch\(\s*\"([^\"]+)\"", js))) == ["/feedback", "/verify"]
+    # The vote never carries text from the page: feedbackBody builds it from the check_id, the rating,
+    # the reason and the user's comment only.
+    assert "feedbackBody(" in js and "JSON.stringify(body)" in js
+
+
+def test_the_feedback_reasons_match_the_api():
+    from verifact.store.feedback import REASONS
+
+    found = re.findall(r'\["([a-z_]+)", "[^"]+"\]', TEXT["assets/logic.js"])
+    assert tuple(found) == REASONS
+    assert re.search(r"COMMENT_MAX_CHARS = 280;", TEXT["assets/logic.js"])
+    assert 'maxlength="280"' in HTML
+
+
+def test_the_feedback_consent_is_next_to_the_buttons_and_in_the_privacy_note():
+    from verifact.config import load_config
+
+    text = " ".join(HTML.split())
+    block = text[text.index('id="feedback"'):text.index('id="feedback-more"')]
+    assert "rate-up" in block and "rate-down" in block
+    assert "Rating saves the claims found in your message" in block and "180 days" in block
+    assert "Your IP address is not saved" in block and "180 दिनों" in block
+    note = text[text.index("Your data"):]
+    assert "Only if you rate a result" in note and "Aadhaar, PAN, UPI" in note
+    assert "Google Colab or Kaggle" in note and "up to a year" in note
+    deploy = (ROOT / "deploy" / "deploy.sh").read_text(encoding="utf-8")
+    assert 'FEEDBACK_TEXT_KEEP="${FEEDBACK_TEXT_KEEP:-180 days}"' in deploy
+    assert load_config(ROOT / "configs" / "serving.yaml")["feedback"]["pending_ttl_s"] == 24 * 3600
+
+
+def test_the_readme_privacy_note_names_where_training_runs():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    note = readme[readme.index("## Privacy"):readme.index("## Acknowledgements")]
+    assert "Google Colab" in note and "Kaggle" in note and "180 days" in note and "1 year" in note

@@ -77,3 +77,23 @@ test("character count matches the server (code points) and scores are rounded", 
   assert.equal(logic.formatScore(0.98765), "0.99");
   assert.equal(logic.formatScore(undefined), "–");
 });
+
+test("feedback body: only the API's fields, empty ones left out", () => {
+  assert.deepEqual(logic.feedbackBody("id", "up", "", "  "), {check_id: "id", rating: "up"});
+  assert.deepEqual(logic.feedbackBody("id", "down", "outdated", " old news "),
+                   {check_id: "id", rating: "down", reason: "outdated", comment: "old news"});
+  assert.deepEqual(Object.keys(logic.feedbackBody("id", "up", null, null)), ["check_id", "rating"]);
+});
+
+test("feedback errors say whether anything was stored", () => {
+  assert.match(logic.describeFeedbackError({status: 404}), /24 hours/);
+  assert.match(logic.describeFeedbackError({status: 503}), /nothing was stored/);
+  assert.match(logic.describeFeedbackError({status: 429, retryAfter: "30"}), /30 s\./);
+  assert.match(logic.describeFeedbackError({network: true}), /couldn't be sent/);
+  assert.match(logic.describeFeedbackError({status: 500}), /not saved/);
+});
+
+test("six reasons, each with wording", () => {
+  assert.equal(logic.FEEDBACK_REASONS.length, 6);
+  for (const [code, label] of logic.FEEDBACK_REASONS) assert.ok(code && label);
+});

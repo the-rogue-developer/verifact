@@ -142,6 +142,115 @@
     }
    }
   },
+  "/feedback": {
+   "post": {
+    "summary": "Rate a check",
+    "description": "One rating per check (a later one replaces it). Stored with the check's claims, scrubbed of phone\nnumbers, emails, links, @handles and ID numbers; the text is kept for 180 days.",
+    "operationId": "feedback_feedback_post",
+    "parameters": [
+     {
+      "name": "x-api-key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Trusted clients only",
+       "title": "X-Api-Key"
+      },
+      "description": "Trusted clients only"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FeedbackRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FeedbackResponse"
+        }
+       }
+      }
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    }
+   }
+  },
   "/health": {
    "get": {
     "summary": "Readiness",
@@ -383,6 +492,83 @@
     ],
     "title": "Evidence"
    },
+   "FeedbackRequest": {
+    "properties": {
+     "check_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{22}$",
+      "title": "Check Id",
+      "description": "From the /verify answer."
+     },
+     "rating": {
+      "type": "string",
+      "enum": [
+       "up",
+       "down"
+      ],
+      "title": "Rating"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "wrong_verdict",
+         "claim_wrong",
+         "evidence_not_relevant",
+         "claims_split_wrong",
+         "outdated",
+         "other"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason",
+      "description": "What was wrong (usually with a down rating)."
+     },
+     "comment": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 280
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Comment",
+      "description": "Optional. Phone numbers, emails, links, @handles and ID numbers are removed before it is stored."
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "check_id",
+     "rating"
+    ],
+    "title": "FeedbackRequest"
+   },
+   "FeedbackResponse": {
+    "properties": {
+     "request_id": {
+      "type": "string",
+      "title": "Request Id"
+     },
+     "saved": {
+      "type": "boolean",
+      "title": "Saved",
+      "description": "Always true: a vote that could not be stored gets a 503 instead."
+     }
+    },
+    "type": "object",
+    "required": [
+     "request_id",
+     "saved"
+    ],
+    "title": "FeedbackResponse"
+   },
    "Health": {
     "properties": {
      "status": {
@@ -530,6 +716,18 @@
      "latency_ms": {
       "type": "number",
       "title": "Latency Ms"
+     },
+     "check_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Check Id",
+      "description": "Pass it to POST /feedback to rate this result (for 24 hours). New on every answer; null when feedback is off on this server."
      }
     },
     "type": "object",

@@ -1,7 +1,8 @@
 """Structured (JSON-lines) logs.
 
-Privacy rule until M4 adds PII scrubbing: a log line NEVER contains the message
-text or the extracted claims. Only these whitelisted fields are written, so a
+Privacy rule: a log line NEVER contains the message text, the extracted claims
+or a feedback comment, not even scrubbed (M4 stores scrubbed text only in the
+feedback table, with consent). Only these whitelisted fields are written, so a
 field holding user text can't slip in by accident.
 """
 
@@ -15,7 +16,7 @@ from datetime import datetime, timezone
 ALLOWED_FIELDS = {
     "request_id", "method", "path", "status", "latency_ms", "verdict", "language", "claims", "cache",
     "backend", "client", "error", "fallback", "seconds", "threads", "workers", "cache_backend", "limit",
-    "passages", "reason", "channel", "written", "dropped", "database",
+    "passages", "reason", "channel", "written", "dropped", "database", "rating", "scrubbed", "attempt",
 }
 
 

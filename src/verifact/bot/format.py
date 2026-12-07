@@ -28,6 +28,58 @@ CLAIM_LABELS = {SUPPORTS: "Supported", REFUTES: "Contradicted", NEI: "Not enough
 DISCLAIMER = ("VeriFact is a student project (BIT Mesra) and can be wrong. It only knows a small set of "
               "Wikipedia passages, so read the evidence yourself before sharing.")
 
+# Feedback (M4): the consent line under a result that can be rated, and the buttons. Same promise as the
+# web page's consent line (web/index.html); tests/test_bot.py checks both say 180 days and name the one
+# exception (claims accepted in review may be kept longer, as training examples).
+RATE_CONSENT = ("Was this right? Tap 👍 or 👎. Rating saves the claims found in your message (phone numbers, "
+                "emails, links, @handles and ID numbers removed) and the result for up to 180 days (longer only "
+                "if picked as a training example), to improve VeriFact. Your Telegram ID is not saved.")
+# callback_data must fit 64 bytes: "fb:r:c:" + the 22-character check_id = 29.
+REASONS = {"v": ("wrong_verdict", "The verdict is wrong"), "c": ("claim_wrong", "A claim was checked wrongly"),
+           "e": ("evidence_not_relevant", "The evidence doesn't fit"),
+           "s": ("claims_split_wrong", "The claims were split wrongly"), "o": ("outdated", "It's outdated"),
+           "x": ("other", "Something else")}
+FEEDBACK_SAVED = "Thanks, your rating is saved."
+FEEDBACK_ASK_REASON = "Thanks, saved. What was wrong? (optional)"
+FEEDBACK_EXPIRED = "This result is more than 24 hours old. Send the message again to rate it."
+FEEDBACK_UNAVAILABLE = "Your rating can't be saved right now (nothing was stored). Please try again later."
+FEEDBACK_LIMITED = "Too many ratings in a short time. Please wait a minute."
+FEEDBACK_FAILED = "Something went wrong; your rating was not saved. Please try again later."
+
+
+def feedback_keyboard(check_id: str) -> dict:
+    return {"inline_keyboard": [[{"text": "👍 Right", "callback_data": f"fb:u:{check_id}"},
+                                 {"text": "👎 Wrong", "callback_data": f"fb:d:{check_id}"}]]}
+
+
+def reason_keyboard(check_id: str) -> dict:
+    buttons = [{"text": label, "callback_data": f"fb:r:{code}:{check_id}"} for code, (_, label) in REASONS.items()]
+    return {"inline_keyboard": [buttons[i:i + 2] for i in range(0, len(buttons), 2)]}
+
+
+NO_KEYBOARD = {"inline_keyboard": []}
+
+
+def parse_callback(data: object) -> tuple[str, str, str | None] | None:
+    """'fb:u:<id>' -> ("up", id, None); 'fb:d:<id>' -> ("down", id, None); 'fb:r:<code>:<id>' ->
+    ("down", id, reason). Anything else (an old or forged button) -> None."""
+    parts = data.split(":") if isinstance(data, str) else []
+    if len(parts) == 3 and parts[0] == "fb" and parts[1] in ("u", "d"):
+        rating, check_id, reason = ("up" if parts[1] == "u" else "down"), parts[2], None
+    elif len(parts) == 4 and parts[0] == "fb" and parts[1] == "r" and parts[2] in REASONS:
+        rating, check_id, reason = "down", parts[3], REASONS[parts[2]][0]
+    else:
+        return None
+    if len(check_id) != 22 or any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+                                  for c in check_id):
+        return None
+    return rating, check_id, reason
+
+
+def feedback_answer(kind: str) -> str:
+    return {"expired": FEEDBACK_EXPIRED, "unavailable": FEEDBACK_UNAVAILABLE,
+            "limited": FEEDBACK_LIMITED}.get(kind, FEEDBACK_FAILED)
+
 
 def start_text(cfg: dict, cache_hours: int) -> str:
     limits = cfg["user_limits"]
@@ -51,6 +103,11 @@ def start_text(cfg: dict, cache_hours: int) -> str:
         "• For statistics, the server keeps a record of each check for up to a year: the time, the "
         "result, each claim's label, the IDs of the evidence passages, and a fingerprint of the message "
         "that can't be turned back into its text. Never the text itself or your Telegram ID.",
+        "• Only if you rate a result (👍/👎): the claims found in your message, with phone numbers, emails, "
+        "links, @handles and ID numbers (Aadhaar, PAN, UPI) removed, are saved with the result and your "
+        "rating for up to 180 days, so the project's author can review mistakes and improve VeriFact. "
+        "Claims accepted in that review may be kept as training examples. Your Telegram ID is not saved, "
+        "and you can rate a result for 24 hours.",
         "• The chat itself stays in Telegram; you can delete it at any time.",
         "",
         DISCLAIMER,
@@ -144,6 +201,8 @@ def result_text(body: dict, max_claims: int, snippet_chars: int) -> str:
     if len(claims) > max_claims:
         tail.append(f"\n…and {len(claims) - max_claims} more claims: see the web page for all of them ({PAGE_URL}).")
     tail += ["", DISCLAIMER]
+    if body.get("check_id"):
+        tail += ["", RATE_CONSENT]
     return fit("\n".join(head), ["\n".join(b) for b in blocks], "\n".join(tail))
 
 

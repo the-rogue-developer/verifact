@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 # A hard ceiling for the schema. The configured limit (api.max_chars, applied after
@@ -61,6 +63,29 @@ class VerifyResponse(BaseModel):
     model: ModelInfo
     cached: bool
     latency_ms: float
+    check_id: str | None = Field(None, description="Pass it to POST /feedback to rate this result (for 24 hours). "
+                                                   "New on every answer; null when feedback is off on this server.")
+
+
+COMMENT_MAX_CHARS = 280
+Reason = Literal["wrong_verdict", "claim_wrong", "evidence_not_relevant", "claims_split_wrong", "outdated", "other"]
+
+
+class FeedbackRequest(BaseModel):
+    # No claim or message text can be sent: the server stores its own copy of the check's claims.
+    model_config = ConfigDict(extra="forbid")
+
+    check_id: str = Field(..., pattern=r"^[A-Za-z0-9_-]{22}$", description="From the /verify answer.")
+    rating: Literal["up", "down"]
+    reason: Reason | None = Field(None, description="What was wrong (usually with a down rating).")
+    comment: str | None = Field(None, max_length=COMMENT_MAX_CHARS,
+                                description="Optional. Phone numbers, emails, links, @handles and ID numbers "
+                                            "are removed before it is stored.")
+
+
+class FeedbackResponse(BaseModel):
+    request_id: str
+    saved: bool = Field(..., description="Always true: a vote that could not be stored gets a 503 instead.")
 
 
 class Health(BaseModel):

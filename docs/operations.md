@@ -17,8 +17,8 @@ cd /                     # see below
   can't read. `deploy.sh` and `parity.sh` `cd /opt/verifact` by themselves; plain `docker` commands
   don't need it, but `cd /` is a safe habit.
 - `deploy.sh` subcommands (the script's full list): `deploy <40-hex sha>`, `rollback`, `status`,
-  `flush-cache`, `reload`, `stop-api`, `start-api`, `backup`, `nightly`. The CI key can run only `deploy`,
-  `rollback` and `status`.
+  `flush-cache`, `reload`, `stop-api`, `start-api`, `backup`, `nightly`, `export-feedback`,
+  `review <accepted|rejected> <ids>`. The CI key can run only `deploy`, `rollback` and `status`.
 
 | Where | What |
 |---|---|
@@ -27,6 +27,7 @@ cd /                     # see below
 | `/opt/verifact/secrets/` | the bot's token and API key as files (dir `deploy` 700; files uid 10001, mode 400: only the bot reads them); `postgres_password` (uid 70, 400) |
 | `/opt/verifact/secrets/api/` | the check log's `db_password` (uid 70, gid 10001, 440) and `checklog_hmac_key` (uid 10001, 400); dir 711 |
 | `/opt/verifact/backups/` | nightly database dumps (dir 700, files 600, owner `deploy`); see *Database* |
+| `/opt/verifact/exports/` | feedback exports for review (dir 700, files 600, owner `deploy`; deleted after 30 days); see *Feedback* |
 | `/opt/verifact/repo` | git checkout at the **deployed** commit (detached); `deploy/` holds compose + Caddyfile |
 | `/opt/verifact/repo/web` | the web page at `/`, served by Caddy (read-only mount); changes only through a commit |
 | `/opt/verifact/state/current`, `previous` | the running commit and the one `rollback` returns to |
@@ -220,7 +221,7 @@ longer stops the API, so this should only be needed with an old installed copy o
 
 ## Database
 
-The check log (M4): Postgres behind the `db` profile, set up in [`deploy.md`](deploy.md) step 12. What it
+The check log and feedback (M4): Postgres behind the `db` profile, set up in [`deploy.md`](deploy.md) step 12. What it
 holds and why: [`plans/m4.md`](plans/m4.md). It is **optional for the site**: `deploy.sh` never fails or
 rolls back a deploy because of it, the API never waits for it, and `/health` stays 200 without it.
 
@@ -279,7 +280,8 @@ migration file; the test refuses it. Do it by hand, in two releases:
 ### Backups
 
 `deploy.sh nightly` (the systemd timer `verifact-nightly.timer`, 02:30 IST; `Persistent=true` runs a
-missed night at the next boot) deletes check-log rows older than **1 year**, then writes
+missed night at the next boot) deletes check-log and feedback rows older than **1 year** and feedback
+text older than **180 days** (*Feedback*), then writes
 `/opt/verifact/backups/verifact-<UTC time>.dump` (`pg_dump -Fc`; folder 700, files 600, owner `deploy`).
 Each dump is written as a hidden `.partial` file, read back with `pg_restore --list`, and only then
 renamed. Dumps older than 7 days are deleted, but the newest 3 always stay.
@@ -355,6 +357,69 @@ files in a PR and merge it. The deploy then reports `warning: database: postgres
 version refuses the old files) while the site keeps running. On the server, remove the old container and
 volume (`sudo docker rm -f verifact-postgres-1 && sudo docker volume rm verifact_pg-data`), then follow
 *Disaster restore* from step 1 with that dump.
+
+### Feedback
+
+👍/👎 under a result (web page and bot), stored **only when someone rates a check**, next to a consent
+line (M4, PR B; [`plans/m4.md`](plans/m4.md)). Unlike the check log this keeps text: the check's claims
+and the comment, scrubbed first (phone numbers, emails, links, @handles, UPI, Aadhaar and PAN become
+`[PHONE]`, `[EMAIL]`, `[URL]`, `[HANDLE]`, `[UPI]`, `[ID]`; `src/verifact/privacy/scrub.py`). Names stay.
+- A check can be rated for 24 hours (its `check_id` waits in Redis); a later vote replaces the earlier one.
+- `nightly` removes the claim and comment text after **180 days** and the whole row after **1 year**;
+  backups add up to 7 days to both.
+- The API's role can add and replace votes but can't read them back (it may read only `check_id`, which
+  `ON CONFLICT` needs) and can't touch `review_status`. The flip side of "replace without reading": with
+  its password, someone could overwrite every vote's rating, never read one. Backups cover that.
+- `503 "can't be saved right now"` on `/feedback` means the database didn't take the vote: nothing was
+  stored, and the user is told so. `grep feedback_` in the API's log shows why (error type only).
+
+```bash
+sudo docker logs verifact-api-1 2>&1 | grep '"path": "/feedback"' | tail   # rating, reason, channel, scrubbed counts
+sudo docker exec -it verifact-postgres-1 psql -U verifact -d verifact -c \
+  "SELECT review_status, rating, count(*) FROM feedback GROUP BY 1, 2 ORDER BY 1, 2"
+```
+
+**Weekly review.** The export holds other people's claims and comments, so the laptop copy goes to the
+private folder outside the repo (`VERIFACT_PRIVATE_DIR`, set as in *Backups*), never into `data/`.
+1. On the server: export the votes that can no longer change (older than 24 hours) and not exported yet.
+   They are marked `exported` once the file is written.
+   ```bash
+   cd /
+   sudo -u deploy /opt/verifact/deploy.sh export-feedback    # -> /opt/verifact/exports/feedback-<UTC time>.jsonl
+   f="$(sudo find /opt/verifact/exports -name 'feedback-*.jsonl' -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2)"
+   sudo install -m 600 -o azureuser -g azureuser "$f" ~/verifact-feedback.jsonl && wc -l ~/verifact-feedback.jsonl
+   ```
+2. On the laptop (PowerShell):
+   ```powershell
+   $dest = Join-Path $env:VERIFACT_PRIVATE_DIR "feedback"
+   if (-not $env:VERIFACT_PRIVATE_DIR) { throw "set VERIFACT_PRIVATE_DIR first (see Backups)" }
+   New-Item -ItemType Directory -Force $dest | Out-Null
+   if (git -C $dest rev-parse --show-toplevel 2>$null) { throw "$dest is inside a git repository: use a folder outside the repo" }
+   scp verifact-vm:verifact-feedback.jsonl (Join-Path $dest ("feedback-" + (Get-Date -Format yyyyMMddHHmm) + ".jsonl"))
+   ssh verifact-vm rm verifact-feedback.jsonl
+   ```
+3. Read each vote (one JSON object per line: `id`, `rating`, `reason`, `comment`, `verdict`, `language`,
+   and `claims` with each claim's scrubbed text, label and passage ids) in an editor that is not an AI
+   tool. Decide for each `id`: **accepted** (a real mistake, worth a training example or a fix) or
+   **rejected** (spam, a wrong vote, or text that still holds personal details; then also delete it, below).
+4. On the server, record the decisions (only exported votes can be reviewed):
+   ```bash
+   sudo -u deploy /opt/verifact/deploy.sh review accepted 12,15,21
+   sudo -u deploy /opt/verifact/deploy.sh review rejected 13
+   ```
+Accepted claims become training examples in a later task: the training pipeline reads them from
+`VERIFACT_PRIVATE_DIR`, and only those go to Colab or Kaggle for training (README, "Privacy").
+Exports on the server are deleted by `nightly` after 30 days; the laptop copy is the one to keep.
+
+**Delete one vote** (a reviewer found personal details the scrubber missed, or someone asks): as the
+owner, by its `id`:
+```sql
+BEGIN;
+DELETE FROM feedback_claims WHERE check_id = (SELECT check_id FROM feedback WHERE id = 13);
+DELETE FROM feedback WHERE id = 13;
+COMMIT;
+```
+It stays in the backups for up to 7 days, and delete it from the laptop's export file too.
 
 ## Firewall and Tailscale checks
 

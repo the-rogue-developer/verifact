@@ -56,6 +56,36 @@
       <div id="verdict" class="verdict"></div>
       <p id="note" class="muted" hidden></p>
       <div id="claims"></div>
+
+      <!-- Feedback (M4): shown only when the server takes ratings (the answer has a check_id). -->
+      <div id="feedback" class="feedback" hidden>
+        <p class="label small">Was this result right? <span class="hi" lang="hi">क्या यह नतीजा सही था?</span></p>
+        <div class="feedback-buttons">
+          <button type="button" id="rate-up" class="chip" aria-pressed="false">👍 Right <span class="hi" lang="hi">सही</span></button>
+          <button type="button" id="rate-down" class="chip" aria-pressed="false">👎 Wrong <span class="hi" lang="hi">गलत</span></button>
+        </div>
+        <p class="muted small consent">Rating saves the claims found in your message (phone numbers, emails,
+          links, @handles and ID numbers removed), the result, and your rating and comment for up to 180 days
+          (longer only if picked as a training example), to improve VeriFact. Your IP address is not saved.
+          <span class="hi" lang="hi">रेटिंग देने पर आपके संदेश के दावे (फ़ोन नंबर, ईमेल, लिंक, @हैंडल और पहचान
+          नंबर हटाकर), नतीजा, आपकी रेटिंग और आपकी टिप्पणी 180 दिनों तक सहेजे जाते हैं (इससे ज़्यादा समय तभी, जब
+          उन्हें ट्रेनिंग उदाहरण के लिए चुना जाए), ताकि VeriFact बेहतर हो सके। आपका IP पता सहेजा नहीं
+          जाता।</span></p>
+        <form id="feedback-more" class="feedback-more" hidden novalidate>
+          <div id="reason-row">
+            <label for="reason" class="label small">What was wrong? <span class="hi" lang="hi">क्या गलत था?</span></label>
+            <select id="reason" name="reason"></select>
+          </div>
+          <label for="comment" class="label small">Comment (optional) <span class="hi" lang="hi">टिप्पणी (वैकल्पिक)</span></label>
+          <textarea id="comment" name="comment" rows="2" dir="auto" maxlength="280"
+                    placeholder="What should the right answer be? Please don't add personal details."></textarea>
+          <div class="row">
+            <span id="comment-counter" class="counter">0 / 280</span>
+            <button id="feedback-send" type="submit" class="button">Send <span class="hi" lang="hi">भेजें</span></button>
+          </div>
+        </form>
+        <p id="feedback-status" class="muted" aria-live="polite"></p>
+      </div>
     </section>
 
     <section class="card about">
@@ -75,8 +105,12 @@
           fingerprint of the message that can't be turned back into its text (it only shows that the same
           message was checked again). That record holds no IP address. To limit how many checks a connection
           can make, the server counts requests per IP address (for up to a day), and its access log records
-          your IP address and browser type, but not your message. Please don't paste personal
-          information.</li>
+          your IP address and browser type, but not your message. <strong>Only if you rate a result</strong>
+          (👍/👎): the claims found in your message, with phone numbers, emails, links, @handles and ID numbers
+          (Aadhaar, PAN, UPI) removed, are saved with the result, your rating and your comment for up to 180
+          days, so that the project's author can review mistakes and improve VeriFact. Claims accepted in that
+          review may be kept as training examples (the training runs on Google Colab or Kaggle). The rating
+          itself, without any text, is kept for up to a year. Please don't paste personal information.</li>
         <li><strong>Licences.</strong> Evidence passages are excerpts from Wikipedia articles, available under
           <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="noopener noreferrer">CC BY-SA 4.0</a>;
           each one links to its article.</li>

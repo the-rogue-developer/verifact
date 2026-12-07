@@ -296,13 +296,15 @@ def test_threads_default_to_cpus_per_concurrent_request(monkeypatch):
     assert inference_threads({"max_concurrent_inference": 2, "threads": None}) == 1
 
 
-def test_openapi_spec_lists_the_three_endpoints_and_their_errors(config):
+def test_openapi_spec_lists_the_four_endpoints_and_their_errors(config):
     app, _ = make_client(config())
     spec = app.openapi()
-    assert set(spec["paths"]) == {"/verify", "/health", "/version"}
+    assert set(spec["paths"]) == {"/verify", "/feedback", "/health", "/version"}
     responses = spec["paths"]["/verify"]["post"]["responses"]
     assert {"200", "401", "413", "422", "429", "503", "504"} <= set(responses)
-    assert spec["components"]["schemas"]["VerifyRequest"]["additionalProperties"] is False
+    assert {"200", "401", "404", "422", "429", "503"} <= set(spec["paths"]["/feedback"]["post"]["responses"])
+    for name in ("VerifyRequest", "FeedbackRequest"):          # a client can't add fields such as claim text
+        assert spec["components"]["schemas"][name]["additionalProperties"] is False
 
 
 def test_a_model_bundle_must_be_pinned_to_a_commit(config):

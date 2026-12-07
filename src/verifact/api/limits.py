@@ -86,9 +86,13 @@ def channel_of(client: Client, client_header: str | None) -> str:
 
 
 class RateLimiter:
-    def __init__(self, cfg: dict, storage_uri: str = "memory://"):
+    """``scope`` keeps separate counters per endpoint group: /verify ("verify") and /feedback ("feedback")
+    may both say "10/minute", and a vote must not use up a check (or the other way round)."""
+
+    def __init__(self, cfg: dict, storage_uri: str = "memory://", scope: str = "verify"):
         from limits import parse_many, storage, strategies
 
+        self.scope = scope
         self.enabled = cfg.get("enabled", True)
         self.rules = {ANONYMOUS: parse_many(";".join(cfg["anonymous"])),
                       API_KEY: parse_many(";".join(cfg["api_key"]))}
@@ -102,8 +106,8 @@ class RateLimiter:
             return True, 0, None
         try:
             for rule in self.rules[client.tier]:
-                if not self.limiter.hit(rule, client.tier, client.identity):
-                    reset, _ = self.limiter.get_window_stats(rule, client.tier, client.identity)
+                if not self.limiter.hit(rule, self.scope, client.tier, client.identity):
+                    reset, _ = self.limiter.get_window_stats(rule, self.scope, client.tier, client.identity)
                     return False, max(1, int(reset - time.time()) + 1), str(rule)
         except Exception:  # noqa: BLE001 - fail open when the limit store is down
             self.store_errors += 1

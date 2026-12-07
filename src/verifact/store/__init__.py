@@ -1,4 +1,5 @@
-"""The data store (M4): the check log in Postgres. See docs/plans/m4.md and docs/operations.md, "Database".
+"""The data store (M4): the check log and feedback in Postgres. See docs/plans/m4.md and docs/operations.md,
+"Database".
 
 The check log is optional for the API. It is on only when both secret files are readable in
 ``store.secrets_dir`` (a directory bind-mounted read-only into the API container):
@@ -13,7 +14,8 @@ A missing directory or file means "check log off", never "API won't start": that
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..api.logs import event
@@ -30,6 +32,7 @@ class CheckLog:
     writer: CheckLogWriter
     hmac_key: bytes
     hmac_key_id: int
+    connect: Callable[[], object] | None = field(default=None, repr=False)   # also used by the feedback store
 
     def hmac(self, cleaned: str) -> bytes:
         """message_hmac of a message whose clean_text() is ``cleaned``."""
@@ -61,4 +64,4 @@ def open_check_log(cfg: dict, connect=None) -> CheckLog | None:
     writer = CheckLogWriter(connect, queue_size=int(cfg["queue_size"]), backoff_s=float(cfg["backoff_s"]),
                             idle_ping_s=float(cfg["idle_ping_s"]),
                             summary_interval_s=float(cfg["summary_interval_s"]))
-    return CheckLog(writer, key, int(cfg["hmac_key_id"]))
+    return CheckLog(writer, key, int(cfg["hmac_key_id"]), connect)

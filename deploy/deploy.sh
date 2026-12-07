@@ -23,8 +23,12 @@
 #   stop-api | start-api     used by parity.sh, which needs the memory
 #   backup                   dump the database into /opt/verifact/backups (checked, then kept 7 days, at
 #                            least the newest 3)
-#   nightly                  retention (check log rows older than 1 year), then backup. Run by the systemd
+#   nightly                  retention (check log and feedback rows older than 1 year, feedback text older
+#                            than 180 days), then backup, then old feedback exports go. Run by the systemd
 #                            timer deploy/systemd/verifact-nightly.timer (docs/deploy.md, step 12)
+#   export-feedback          settled, not yet exported votes as JSON lines into /opt/verifact/exports
+#                            (docs/operations.md, "Feedback")
+#   review <accepted|rejected> <id>[,<id>...]   the review's result for exported votes
 #
 # Why the whole commit and not just the image: the compose file and Caddyfile change with the code,
 # so a rollback must restore them too. The repo is public, so the server clones it without credentials.
@@ -51,6 +55,7 @@ REPO="$VERIFACT_HOME/repo"
 STATE="$VERIFACT_HOME/state"
 SECRETS="$VERIFACT_HOME/secrets"           # the bot's and the database's secret files (read-only mounts)
 BACKUPS="$VERIFACT_HOME/backups"           # database dumps (mode 700); outside the repo
+EXPORTS="$VERIFACT_HOME/exports"           # feedback exports (mode 700, files 600); outside the repo
 IMAGE="${VERIFACT_IMAGE:-ghcr.io/the-rogue-developer/verifact-api}"
 BOT_IMAGE="${VERIFACT_BOT_IMAGE:-ghcr.io/the-rogue-developer/verifact-bot}"
 BOT_UID="${VERIFACT_BOT_UID:-10001}"       # the bot image's user (Dockerfile.bot); it must own its secret files
@@ -61,6 +66,9 @@ DB_HEALTH_TIMEOUT="${DB_HEALTH_TIMEOUT:-60}"
 BACKUP_KEEP_DAYS="${BACKUP_KEEP_DAYS:-7}"
 BACKUP_KEEP_MIN="${BACKUP_KEEP_MIN:-3}"    # always kept, however old: a VM that was off still has backups
 CHECKS_KEEP="${CHECKS_KEEP:-1 year}"       # the check log's retention (docs/plans/m4.md, question 3)
+FEEDBACK_TEXT_KEEP="${FEEDBACK_TEXT_KEEP:-180 days}"   # feedback's claim and comment text (question 3)
+FEEDBACK_SETTLE="${FEEDBACK_SETTLE:-1 day}"   # a vote can change for 24 h (feedback.pending_ttl_s); exported after
+EXPORT_KEEP_DAYS="${EXPORT_KEEP_DAYS:-30}" # feedback exports on the server; the copy lives on the laptop
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-900}"    # seconds; a warm start takes ~35 s, a new model bundle downloads first
 BOT_HEALTH_TIMEOUT="${BOT_HEALTH_TIMEOUT:-120}"   # the bot is healthy within seconds; don't wait 15 minutes
 HEALTH_INTERVAL="${HEALTH_INTERVAL:-5}"
@@ -85,7 +93,8 @@ else
 	ARGS=("$@")
 fi
 ACTION="${ARGS[0]:-status}"
-[[ ${#ARGS[@]} -le 2 ]] || die "too many arguments"
+if [[ "$ACTION" == review ]]; then max_args=3; else max_args=2; fi
+[[ ${#ARGS[@]} -le $max_args ]] || die "too many arguments"
 
 is_commit() { [[ "$1" =~ ^[0-9a-f]{40}$ ]]; }
 tag_of() { printf 'sha-%s' "${1:0:12}"; }
@@ -283,13 +292,92 @@ db_status() {
 	esac
 }
 
-# Rows older than CHECKS_KEEP go, claims first (they reference the checks). As the owner, on the socket.
+# Rows older than CHECKS_KEEP go, claims first (they reference the checks); the same for feedback, whose
+# claim and comment text goes earlier, after FEEDBACK_TEXT_KEEP (the rating and labels stay until
+# CHECKS_KEEP). As the owner, on the socket. The feedback part runs only once migration 0002 is applied.
 retention() {
 	psql_owner -1 -f - <<-SQL
 		DELETE FROM check_claims WHERE request_id IN
 			(SELECT request_id FROM checks WHERE created_at < now() - interval '$CHECKS_KEEP');
 		DELETE FROM checks WHERE created_at < now() - interval '$CHECKS_KEEP';
+		SELECT to_regclass('public.feedback') IS NOT NULL AS has_feedback \gset
+		\if :has_feedback
+			UPDATE feedback_claims c SET claim = NULL FROM feedback f
+				WHERE c.check_id = f.check_id AND c.claim IS NOT NULL
+				AND f.created_at < now() - interval '$FEEDBACK_TEXT_KEEP';
+			UPDATE feedback SET comment = NULL, text_removed_at = now()
+				WHERE text_removed_at IS NULL AND created_at < now() - interval '$FEEDBACK_TEXT_KEEP';
+			DELETE FROM feedback_claims WHERE check_id IN
+				(SELECT check_id FROM feedback WHERE created_at < now() - interval '$CHECKS_KEEP');
+			DELETE FROM feedback WHERE created_at < now() - interval '$CHECKS_KEEP';
+		\endif
 	SQL
+}
+
+# Feedback that can no longer change (its check is older than FEEDBACK_SETTLE, so it can't be re-rated)
+# and that hasn't been exported yet, as JSON lines (one vote with its scrubbed claims per line), into
+# $EXPORTS (mode 700, files 600). Written to a hidden .partial file first; the rows are marked `exported`
+# only after the file is in place, with the same cutoff time, so a failed export marks nothing.
+# Copy the file to the laptop's private folder OUTSIDE the repo (docs/operations.md, "Feedback").
+export_feedback() {
+	local name partial cutoff count marked
+	install -d -m 700 "$EXPORTS"
+	cutoff="$(psql_owner -At -c "SELECT now() - interval '$FEEDBACK_SETTLE'")" || die "the database can't be read: nothing exported"
+	name="feedback-$(date -u +%Y%m%dT%H%M%SZ).jsonl" partial="$EXPORTS/.$name.partial"
+	( umask 077; psql_owner -At -v cutoff="$cutoff" -f - >"$partial" <<-'SQL'
+		SET client_encoding = 'UTF8';
+		SELECT json_build_object(
+			'id', f.id, 'created_at', f.created_at, 'channel', f.channel, 'language', f.language,
+			'verdict', f.verdict, 'rating', f.rating, 'reason', f.reason, 'comment', f.comment,
+			'model_key', f.model_key, 'claims_scrubbed', f.claims_scrubbed,
+			'claims', COALESCE((SELECT json_agg(json_build_object('position', c.position, 'claim', c.claim,
+				'label', c.label, 'confidence', c.confidence, 'evidence_ids', c.evidence_ids) ORDER BY c.position)
+				FROM feedback_claims c WHERE c.check_id = f.check_id), '[]'::json))
+		FROM feedback f
+		WHERE f.review_status = 'new' AND f.created_at < :'cutoff'::timestamptz
+		ORDER BY f.id;
+	SQL
+	) || { rm -f "$partial"; die "the export query failed: nothing exported"; }
+	count="$(grep -c . "$partial" || true)"
+	if [[ "$count" -eq 0 ]]; then
+		rm -f "$partial"
+		log "no new feedback to export (votes are exported once they are older than $FEEDBACK_SETTLE)"
+		return 0
+	fi
+	mv "$partial" "$EXPORTS/$name"
+	marked="$(psql_owner -At -v cutoff="$cutoff" -f - <<-'SQL'
+		WITH marked AS (UPDATE feedback SET review_status = 'exported'
+			WHERE review_status = 'new' AND created_at < :'cutoff'::timestamptz RETURNING 1)
+		SELECT count(*) FROM marked;
+	SQL
+	)" || die "exported $count votes to $EXPORTS/$name, but could not mark them exported (the next export repeats them)"
+	log "feedback exported: $EXPORTS/$name ($count votes, $marked marked exported)"
+}
+
+# After reviewing an export on the laptop: `review accepted 12,15` / `review rejected 13`. Only exported
+# rows can be reviewed (a typo in an id can't touch a vote nobody has seen).
+review_feedback() {
+	local status="${1:-}" ids="${2:-}" updated given
+	[[ "$status" =~ ^(accepted|rejected)$ && "$ids" =~ ^[0-9]+(,[0-9]+)*$ ]] ||
+		die "usage: review <accepted|rejected> <id>[,<id>...]   (ids from the export file)"
+	updated="$(psql_owner -At -f - <<-SQL
+		WITH reviewed AS (UPDATE feedback SET review_status = '$status', reviewed_at = now()
+			WHERE id IN ($ids) AND review_status <> 'new' RETURNING 1)
+		SELECT count(*) FROM reviewed;
+	SQL
+	)" || die "the review could not be saved"
+	given=$(( $(tr -cd , <<<"$ids" | wc -c) + 1 ))
+	log "review: $updated of $given votes marked $status"
+	[[ "$updated" -eq "$given" ]] || log "warning: $(( given - updated )) ids are unknown or not exported yet"
+}
+
+# Exports on the server are a hand-over, not an archive: deleted after EXPORT_KEEP_DAYS.
+prune_exports() {
+	[[ -d "$EXPORTS" ]] || return 0
+	local file
+	while IFS= read -r file; do
+		rm -f "$file" && log "old feedback export deleted: ${file##*/}"
+	done < <(find "$EXPORTS" -maxdepth 1 -name 'feedback-*.jsonl' -mmin +$(( EXPORT_KEEP_DAYS * 24 * 60 )))
 }
 
 # pg_dump -Fc into a hidden .partial file, check that pg_restore can read it back, then rename it into
@@ -498,11 +586,17 @@ case "$ACTION" in
 		[[ "$(health postgres)" == healthy ]] || die "postgres is not healthy ($(health postgres)): no backup"
 		if [[ "$ACTION" == nightly ]]; then
 			retention >/dev/null || die "retention failed (the backup was not made either)"
-			log "retention: check log rows older than $CHECKS_KEEP deleted"
+			log "retention: check log and feedback rows older than $CHECKS_KEEP deleted, feedback text older than $FEEDBACK_TEXT_KEEP removed"
 		fi
 		backup
+		if [[ "$ACTION" == nightly ]]; then prune_exports; fi
+		;;
+	export-feedback | review)
+		db_enabled || die "the database is not enabled"
+		[[ "$(health postgres)" == healthy ]] || die "postgres is not healthy ($(health postgres))"
+		if [[ "$ACTION" == review ]]; then review_feedback "${ARGS[1]:-}" "${ARGS[2]:-}"; else export_feedback; fi
 		;;
 	*)
-		die "unknown command '$ACTION' (deploy <commit> | rollback | status | flush-cache | reload | stop-api | start-api | backup | nightly)"
+		die "unknown command '$ACTION' (deploy <commit> | rollback | status | flush-cache | reload | stop-api | start-api | backup | nightly | export-feedback | review)"
 		;;
 esac

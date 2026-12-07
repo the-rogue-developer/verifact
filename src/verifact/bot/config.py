@@ -17,7 +17,8 @@ DEFAULT_CONFIG = "configs/bot.yaml"
 TOKEN_SHAPE = re.compile(r"^\d{5,16}:[A-Za-z0-9_-]{30,}$")      # BotFather tokens: <bot id>:<35 characters>
 
 POSITIVE = ("api_timeout_s", "poll_timeout_s", "backoff_initial_s", "backoff_max_s", "queue_size",
-            "seconds_per_check", "cache_hours", "max_chars", "max_claims_shown", "snippet_chars", "heartbeat_stale_s")
+            "seconds_per_check", "cache_hours", "max_chars", "max_claims_shown", "snippet_chars", "heartbeat_stale_s",
+            "feedback_timeout_s", "feedback_hours")
 
 
 class ConfigError(Exception):
@@ -40,10 +41,11 @@ def load_bot_config(path: str | None = None, env: dict | None = None) -> dict:
     for key in POSITIVE:
         if not isinstance(cfg.get(key), (int, float)) or cfg[key] <= 0:
             raise ConfigError(f"bot.{key} must be a positive number")
-    limits = cfg.get("user_limits") or {}
-    for key in ("per_minute", "per_day"):
-        if not isinstance(limits.get(key), int) or limits[key] <= 0:
-            raise ConfigError(f"bot.user_limits.{key} must be a positive integer")
+    for section in ("user_limits", "callback_limits"):
+        limits = cfg.get(section) or {}
+        for key in ("per_minute", "per_day"):
+            if not isinstance(limits.get(key), int) or limits[key] <= 0:
+                raise ConfigError(f"bot.{section}.{key} must be a positive integer")
     # The longest gap between two heartbeats: a long poll that ends in a timeout, then the longest backoff.
     if cfg["heartbeat_stale_s"] <= cfg["poll_timeout_s"] + POLL_GRACE_S + cfg["backoff_max_s"]:
         raise ConfigError("bot.heartbeat_stale_s must exceed poll_timeout_s + 15 + backoff_max_s")

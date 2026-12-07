@@ -19,6 +19,7 @@ from ..api.logs import configure_logging, event  # noqa: F401 - event is re-expo
 ALLOWED_FIELDS = {
     "user", "kind", "status", "error", "verdict", "language", "claims", "cached", "queue", "seconds",
     "retry_after", "backoff_s", "username", "limit", "secret", "exit_code", "api_ms", "updates", "down_s",
+    "rating", "reason",
 }
 
 

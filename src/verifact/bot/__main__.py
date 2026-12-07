@@ -39,7 +39,7 @@ async def serve(cfg: dict, token: str, api_key: str) -> int:
     # One connection pool for both; each call passes its own timeout.
     async with httpx.AsyncClient(limits=httpx.Limits(max_connections=10), follow_redirects=False) as http:
         bot = Bot(cfg, TelegramClient(token, http, cfg["telegram_url"]),
-                  ApiClient(cfg["api_url"], api_key, http, float(cfg["api_timeout_s"])),
+                  ApiClient(cfg["api_url"], api_key, http, float(cfg["api_timeout_s"]), float(cfg["feedback_timeout_s"])),
                   UserLimiter(int(cfg["user_limits"]["per_minute"]), int(cfg["user_limits"]["per_day"])),
                   Heartbeat(cfg["heartbeat_path"]), cache_hours=int(cfg["cache_hours"]))
         try:

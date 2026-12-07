@@ -224,9 +224,16 @@ Phase 3 goes ahead without Phase 2. Where Phase 3 mentions a Phase 2 component (
     an HMAC (keyed), not a plain hash, which a guess could confirm; the check log keeps no claim text at
     all (labels and passage ids only), so it needs no PII scrubbing. Overhead: ~0.1 ms per request, ~18 MB
     of API memory, ~30 MiB for Postgres (`RESULTS.md`, M4).
-  - [ ] **Feedback loop** (M4, PR B): 👍/👎 per check with a reason (web page and bot), stored only when
-    given, scrubbed (phone numbers, emails, links, handles, Aadhaar, PAN, UPI), text kept 180 days.
-- Feedback becomes a labelled queue for review; reviewed items go into the next training set.
+  - [x] **Feedback loop** (M4, PR B): 👍/👎 per check with a reason (web page and bot; a comment on the
+    page), stored only when given, next to a consent line. Claims and comment scrubbed first (phone
+    numbers, emails, links, @handles, UPI, Aadhaar, PAN → visible placeholders), text kept 180 days, the
+    rating 1 year. The API's role may add and replace votes but never read them (column grants).
+    **Deviation from this item: names are kept.** In fact-checking the named person is the claim ("X
+    died"); removing names would make the item useless for review and training. Mitigations: consent,
+    storage only for rated checks, the 180-day limit, and the review (`docs/plans/m4.md`, "PR B").
+- [x] Feedback becomes a labelled queue for review: `deploy.sh export-feedback` → the laptop's private
+  folder outside the repo → `deploy.sh review accepted|rejected <ids>`. Reviewed items go into the next
+  training set (to do with the next training task: read them from `VERIFACT_PRIVATE_DIR`).
 - ✅ A privacy note in the README; phone numbers and names are removed before anything is stored.
 
 **3.4 User channels** (M5)

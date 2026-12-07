@@ -3,7 +3,8 @@
 ## Endpoints
 | Method | Path | What it does |
 |---|---|---|
-| POST | `/verify` | `{"text": "...", "include_retrieved": false}` → the verdict, the per-claim results with evidence (source, URL, licence, scores), the model versions, `cached` and `latency_ms` |
+| POST | `/verify` | `{"text": "...", "include_retrieved": false}` → the verdict, the per-claim results with evidence (source, URL, licence, scores), the model versions, `cached`, `latency_ms` and `check_id` (null when feedback is off) |
+| POST | `/feedback` | `{"check_id": "...", "rating": "up" \| "down", "reason": "...", "comment": "..."}` → `{"saved": true}`. One vote per check (a later one replaces it), for 24 hours. 404 unknown or too old · 503 can't be stored right now (nothing was). Only with the database (M4, PR B); limits: 10/minute and 100/day per IP |
 | GET | `/health` | 200 `{"status": "ok", ...}` once the models are loaded; 503 while loading or after a failure |
 | GET | `/version` | App version, git commit, verifier fingerprint, backends, corpus and config hashes |
 | GET | `/docs`, `/openapi.json` | Interactive docs and the spec. A copy is kept in [`openapi.json`](openapi.json) (`python scripts/export_openapi.py`) |

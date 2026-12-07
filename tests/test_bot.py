@@ -723,6 +723,26 @@ def test_the_feedback_promise_matches_the_server_and_the_web_page():
         assert "180 days" in text
 
 
+def test_every_consent_text_names_the_training_exception():
+    # "Up to 180 days" alone would be untrue: claims accepted in review may be kept as training examples.
+    # The short lines next to the buttons say so in the same sentence; the longer notes in their own.
+    cfg = load_bot_config(str(ROOT / "configs" / "bot.yaml"), env={})
+    page = " ".join((ROOT / "web" / "index.html").read_text(encoding="utf-8").split())
+    block = page[page.index('id="feedback"'):page.index('id="feedback-more"')]
+    english, hindi = block.split('<span class="hi" lang="hi">', 1)[0], block.split('lang="hi">')[-1]
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    short = {"bot button line": fmt.RATE_CONSENT, "page button line (English)": english[english.index("Rating"):]}
+    long = {"bot /start": fmt.start_text(cfg, 24), "page 'Your data' note": page[page.index("Your data"):],
+            "README Privacy": readme[readme.index("## Privacy"):readme.index("## Acknowledgements")]}
+    for name, text in short.items():
+        assert "180 days (longer only if picked as a training example)" in text, name
+    for name, text in long.items():
+        assert "180 days" in text and "training example" in text, name
+    # The Hindi line says what the English one does: claims, result, rating, comment, 180 days, the exception.
+    for words in ("दावे", "नतीजा", "आपकी रेटिंग", "आपकी टिप्पणी", "180 दिनों", "ट्रेनिंग उदाहरण", "IP पता"):
+        assert words in hindi, words
+
+
 def test_feedback_logs_hold_no_check_id_and_no_raw_user_id(tmp_path, capsys):
     bot_logs.setup("INFO")
     run([[button_update(1, f"fb:d:{CHECK_ID}")]], tmp_path, api=feedback_api())

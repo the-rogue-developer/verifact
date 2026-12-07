@@ -1096,8 +1096,29 @@ total, 2,293 used, **1,563 available**; swap 1,022 of 2,047 MiB used. The plan's
 than ~150 MiB would be available with Postgres": with ~30–50 MiB for Postgres and ~18 MiB more for the API,
 over 1.4 GiB stays available. The 1 GiB in swap is not from M4 (nothing of it runs yet); it looks like
 idle API pages pushed out at some point (on 2026-12-06 swap was at 5 MiB). Worth watching: a check that
-needs those pages back is slower. `docker stats` (it needs `sudo`) after step 12 will give the
-per-container numbers.
+needs those pages back is slower.
+
+**Memory on the VM with the database on** (`free -m` and `docker stats` by Ritikesh after a few checks,
+2026-12-07, PR A live):
+
+| Container | Used | Limit |
+|---|---|---|
+| API | 2,452 MiB (2.395 GiB) | 3,600 MiB |
+| **Postgres** | **41 MiB** | 128 MiB |
+| Caddy | 48 MiB | 128 MiB |
+| Bot | 27 MiB | 128 MiB |
+| Redis | 4 MiB | 128 MB of data |
+| Host used / available | 3,036 / **819 MiB** of 3,856 | swap 215 of 2,047 MiB used |
+
+- **Postgres uses 41 MiB,** within the plan's ~30–50 MiB and a third of its cap.
+- **Available memory is about where it was without the database:** 819 MiB now, against 825 MiB idle
+  on 2026-12-06 (the budget table above).
+- **Why "1,563 MiB available" before turning it on isn't comparable:** that figure was taken while the
+  API's pages were in swap (1 GiB then, 215 MiB now). When those pages came back, "used" grew by the
+  same amount, so the database didn't cost that memory.
+- **Far above the plan's stop rule** of ~150 MiB available.
+- **Caddy went up from 21 to 48 MiB.** It has more TLS sessions and cached files for the web page now;
+  this is still well under its 128 MiB cap.
 
 **Tests:** `tests/test_store.py` (the record has no text field by construction, the SQL names its
 columns, the HMAC, channels, the writer: one transaction per record, back-off without a connection

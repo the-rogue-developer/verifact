@@ -29,10 +29,11 @@ DISCLAIMER = ("VeriFact is a student project (BIT Mesra) and can be wrong. It on
               "Wikipedia passages, so read the evidence yourself before sharing.")
 
 # Feedback (M4): the consent line under a result that can be rated, and the buttons. Same promise as the
-# web page's consent line (web/index.html); tests/test_bot.py checks both say 180 days.
+# web page's consent line (web/index.html); tests/test_bot.py checks both say 180 days and name the one
+# exception (claims accepted in review may be kept longer, as training examples).
 RATE_CONSENT = ("Was this right? Tap 👍 or 👎. Rating saves the claims found in your message (phone numbers, "
-                "emails, links and ID numbers removed) and the result for up to 180 days, to improve VeriFact. "
-                "Your Telegram ID is not saved.")
+                "emails, links, @handles and ID numbers removed) and the result for up to 180 days (longer only "
+                "if picked as a training example), to improve VeriFact. Your Telegram ID is not saved.")
 # callback_data must fit 64 bytes: "fb:r:c:" + the 22-character check_id = 29.
 REASONS = {"v": ("wrong_verdict", "The verdict is wrong"), "c": ("claim_wrong", "A claim was checked wrongly"),
            "e": ("evidence_not_relevant", "The evidence doesn't fit"),

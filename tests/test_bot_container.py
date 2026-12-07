@@ -37,8 +37,10 @@ def docker(*args: str, check: bool = True) -> str:
 
 
 def production_flags(secrets: Path, name: str, network: str, settings: str) -> list[str]:
-    """As deploy/docker-compose.yml runs the bot."""
-    return ["--name", name, "--network", network, "--read-only", "--tmpfs", "/tmp:size=1m",
+    """The bot's container settings from deploy/docker-compose.yml, as `docker run` flags. This does not
+    test compose itself (how it creates the container and delivers secrets): tests/test_deploy_compose.py
+    does, after the 2026-12-07 incident that this test could not see."""
+    return ["--name", name, "--network", network, "--user", "10001:10001", "--read-only", "--tmpfs", "/tmp:size=1m",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "128m",
             "-v", f"{secrets / 'telegram_bot_token'}:/run/secrets/telegram_bot_token:ro",
             "-v", f"{secrets / 'bot_api_key'}:/run/secrets/bot_api_key:ro",
@@ -67,7 +69,7 @@ def env(tmp_path_factory):
     (secrets / "telegram_bot_token").write_text(TOKEN + "\n", encoding="utf-8")
     (secrets / "bot_api_key").write_text(KEY + "\n", encoding="utf-8")
     for file in secrets.iterdir():
-        file.chmod(0o644)                     # readable by the image's user (uid 10001), as compose secrets are
+        file.chmod(0o644)     # readable by uid 10001; the server's files are owned by it with mode 400 (no chown here)
     names = []
     docker("network", "create", network)
     try:

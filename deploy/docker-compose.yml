@@ -71,13 +71,19 @@ services:
     stop_grace_period: 30s
     logging: *logging
 
-  # The Telegram bot (M5). Off until /opt/verifact/.env has COMPOSE_PROFILES=bot and both of its secrets
-  # (docs/deploy.md, "Telegram bot"): without the profile, compose ignores this service, so deploys work
+  # The Telegram bot (M5). Off until /opt/verifact/.env has COMPOSE_PROFILES=bot and its two secret files
+  # exist (docs/deploy.md, step 11): without the profile, compose ignores this service, so deploys work
   # before the bot exists. It polls Telegram (outgoing only: no port, no public route) and calls the API
   # directly on the private network with its own API key, one check at a time (configs/bot.yaml).
+  # deploy.sh starts it only after the API is healthy, and on its own (`up -d bot`): a bot that fails can't
+  # stop or interrupt the API (docs/operations.md, incident 2026-12-07).
   bot:
     profiles: [bot]
     image: ghcr.io/the-rogue-developer/verifact-bot:${IMAGE_TAG:?IMAGE_TAG is set by deploy.sh}
+    user: "10001:10001"            # as in Dockerfile.bot; the secret files are owned by this uid (see below)
+    environment:
+      # Optional one-off overrides of configs/bot.yaml from .env ("bot.key=value;..."), like VERIFACT_SET_EXTRA.
+      VERIFACT_BOT_SET: ${VERIFACT_BOT_SET_EXTRA:-}
     secrets:
       - telegram_bot_token         # files under /run/secrets, never environment variables in the container
       - bot_api_key
@@ -119,10 +125,15 @@ networks:
 secrets:
   hf_token:
     environment: HF_TOKEN          # read-only token, from /opt/verifact/.env
+  # The bot's secrets are FILES, not `environment:`. Compose delivers an environment-sourced secret by
+  # writing a file into the container, which `read_only: true` forbids ("`file` is the sole supported
+  # option"): that broke the first real start. A `file:` secret is a read-only bind mount of the host file,
+  # with the host file's owner and mode, so each file is owned by the bot's uid 10001 with mode 400: the
+  # bot can read it and no other user on the host can. deploy.sh checks both before starting the bot.
   telegram_bot_token:
-    environment: TELEGRAM_BOT_TOKEN    # from BotFather; only read when the bot profile is on
+    file: ${VERIFACT_SECRETS_DIR:-/opt/verifact/secrets}/telegram_bot_token     # from BotFather
   bot_api_key:
-    environment: VERIFACT_BOT_API_KEY  # the bot's key for the API; its hash is in VERIFACT_API_KEY_HASHES
+    file: ${VERIFACT_SECRETS_DIR:-/opt/verifact/secrets}/bot_api_key            # its hash is in VERIFACT_API_KEY_HASHES
 
 volumes:
   hf-cache:

@@ -37,7 +37,7 @@ services:
     stop_grace_period: 30s             # lets running requests finish (request_timeout_s is 30)
 
   redis:
-    image: redis:8-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     # A cache and rate-limit counters only: nothing to persist, and a bounded memory with LRU eviction.
     command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb",
               "--maxmemory-policy", "allkeys-lru"]
